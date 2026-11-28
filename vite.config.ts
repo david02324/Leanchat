@@ -3,7 +3,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
-  // Relative base so the same build works on GitHub Pages (/Leanchat/) or any other static host.
+  // Relative base so the same build works under a custom domain, a GitHub Pages subpath, or any other static host.
   base: './',
   build: { target: 'es2022' },
   plugins: [

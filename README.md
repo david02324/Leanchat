@@ -2,7 +2,7 @@
 
 A lean, serverless chat UI for the Claude API. Bring your own key.
 
-**https://david02324.github.io/Leanchat/**
+**https://leanchat.duckdns.org/**
 
 - **No server.** A static page. Your API key and chats stay in your browser, and requests go straight to the Claude API.
 - **Fast.** About 30 kB (gzip) to first paint. The Claude SDK and the markdown renderer load afterwards, in idle time.
