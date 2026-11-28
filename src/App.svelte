@@ -25,12 +25,26 @@
   let keyBusy = $state(false)
   let scroller = $state<HTMLElement>()
   let input = $state<HTMLTextAreaElement>()
+  let keyInput = $state<HTMLInputElement>()
   let stick = true
 
   const busy = $derived(app.streamingId !== null)
   const busyHere = $derived(busy && app.streamingId === app.currentId)
 
   void init()
+
+  // Focus the composer (or the key field) the moment it exists: on load and after a key is saved.
+  // Anything typed into index.html's #early textarea before the bundle loaded is carried over.
+  $effect(() => {
+    const target = input ?? keyInput
+    if (!target) return
+    const early = document.getElementById('early') as HTMLTextAreaElement | null
+    if (early) {
+      if (input && early.value) draft = input.value = early.value
+      early.remove()
+    }
+    if (!touch) target.focus()
+  })
 
   // Follow the reply as it grows, unless the user has scrolled up to read.
   $effect(() => {
@@ -142,6 +156,7 @@
           <h1>{t.keyTitle}</h1>
           <input
             type="password"
+            bind:this={keyInput}
             bind:value={keyDraft}
             placeholder="sk-ant-…"
             autocomplete="off"

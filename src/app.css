@@ -36,13 +36,23 @@
 html,
 body {
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* The page itself never moves or zooms: only .scroll, .chats and code blocks scroll.
+   pan-x pan-y allows one-finger scrolling but not pinch or double-tap zoom, which iOS
+   still permits despite user-scalable=no. */
+html {
+  touch-action: pan-x pan-y;
 }
 
 body {
+  position: fixed;
+  inset: 0;
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -55,6 +65,9 @@ select {
 }
 
 button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   cursor: pointer;
   border: 0;
   background: none;
@@ -146,6 +159,7 @@ a {
 .chats {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 8px;
 }
 
@@ -319,6 +333,7 @@ main {
   resize: none;
   outline: 0;
   line-height: 1.5;
+  overscroll-behavior: contain;
 }
 
 .round {
@@ -640,6 +655,8 @@ input:focus,
 
 dialog {
   width: min(92vw, 460px);
+  max-height: calc(100dvh - 32px);
+  overscroll-behavior: contain;
   padding: 22px;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -679,6 +696,7 @@ dialog::backdrop {
     inset: 0;
     z-index: 10;
     background: rgb(0 0 0 / 0.45);
+    touch-action: none;
   }
 
   .menu {
