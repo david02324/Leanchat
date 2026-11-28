@@ -304,7 +304,14 @@ main {
 /* ---------- composer ---------- */
 
 .composer {
-  padding: 4px calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 12px;
+  padding: 4px calc(12px + env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) 12px;
+}
+
+/* iOS keeps reporting the home-indicator inset while the keyboard covers it. */
+@media (pointer: coarse) {
+  .composer:has(textarea:focus) {
+    padding-bottom: 8px;
+  }
 }
 
 .box {
