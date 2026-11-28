@@ -1,0 +1,209 @@
+import * as db from './db'
+import { describeError, isAuthError, listModels, preload, streamReply, type ModelInfo } from './claude'
+import { loadMarkdown } from './markdown.svelte'
+import type { ChatMeta, Turn } from './types'
+
+const LS_SETTINGS = 'leanchat:settings'
+const LS_MODELS = 'leanchat:models'
+const DAY = 86_400_000
+
+function read<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Storage can be unavailable (private mode, quota); the app still works for this session.
+  }
+}
+
+export const settings = $state(read(LS_SETTINGS, { apiKey: '', model: 'claude-opus-5-5', system: '' }))
+
+export function saveSettings(): void {
+  write(LS_SETTINGS, settings)
+}
+
+const cachedModels = read(LS_MODELS, { at: 0, list: [] as ModelInfo[] })
+
+export const app = $state({
+  chats: [] as ChatMeta[],
+  /** null means an unsaved draft chat. */
+  currentId: null as string | null,
+  turns: [] as Turn[],
+  /** Chat that is receiving a reply right now, if any. */
+  streamingId: null as string | null,
+  models: cachedModels.list,
+  sidebar: false,
+  settings: false,
+})
+
+// The streaming chat keeps its own turns array so the reply keeps landing if the user opens another chat.
+let live: { id: string; turns: Turn[] } | null = null
+let abort: AbortController | null = null
+
+const uid = () => crypto.randomUUID()
+
+export async function init(): Promise<void> {
+  app.chats = await db.listChats()
+  if (settings.apiKey && Date.now() - cachedModels.at > DAY) void refreshModels()
+  // Warm the lazy chunks once the shell is on screen, so the first message doesn't wait on them.
+  const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 200))
+  idle(() => {
+    void loadMarkdown()
+    if (settings.apiKey) preload()
+  })
+}
+
+export async function refreshModels(): Promise<void> {
+  if (!settings.apiKey) return
+  try {
+    app.models = await listModels(settings.apiKey)
+    write(LS_MODELS, { at: Date.now(), list: app.models })
+  } catch {
+    // Keep the cached list; a bad key surfaces on the next message.
+  }
+}
+
+/** Validates the key against the API before saving it. Returns an error message, or '' on success. */
+export async function setApiKey(key: string): Promise<string> {
+  key = key.trim()
+  if (key) {
+    try {
+      const models = await listModels(key)
+      app.models = models
+      write(LS_MODELS, { at: Date.now(), list: models })
+    } catch (e) {
+      // Only a rejected key blocks saving; a network blip should not.
+      if (await isAuthError(e)) return describeError(e)
+    }
+  }
+  settings.apiKey = key
+  saveSettings()
+  return ''
+}
+
+export function newChat(): void {
+  app.currentId = null
+  app.turns = []
+  app.sidebar = false
+}
+
+export async function openChat(id: string): Promise<void> {
+  app.sidebar = false
+  if (id === app.currentId) return
+  app.turns = live?.id === id ? live.turns : await db.getTurns(id)
+  app.currentId = id
+}
+
+export async function removeChat(id: string): Promise<void> {
+  const meta = app.chats.find((c) => c.id === id)
+  if (meta) meta.deletedAt = Date.now()
+  if (app.streamingId === id) stop()
+  app.chats = app.chats.filter((c) => c.id !== id)
+  if (app.currentId === id) newChat()
+  await db.deleteChats([id])
+}
+
+export async function removeAllChats(): Promise<void> {
+  const ids = app.chats.map((c) => c.id)
+  for (const c of app.chats) c.deletedAt = Date.now()
+  stop()
+  app.chats = []
+  newChat()
+  await db.deleteChats(ids)
+}
+
+export function stop(): void {
+  abort?.abort()
+}
+
+export async function send(text: string): Promise<void> {
+  text = text.trim()
+  if (!text || app.streamingId || !settings.apiKey) return
+  if (!app.currentId) {
+    const now = Date.now()
+    const id = uid()
+    app.chats.unshift({ id, title: text.replace(/\s+/g, ' ').slice(0, 60), createdAt: now, updatedAt: now })
+    app.currentId = id
+  }
+  app.turns.push({ id: uid(), msg: { role: 'user', content: text } })
+  await reply(app.currentId)
+}
+
+/** Drops the last reply and asks again. Also the way out of a failed or stopped reply. */
+export async function regenerate(): Promise<void> {
+  if (app.streamingId || !app.currentId || !settings.apiKey) return
+  while (app.turns.at(-1)?.msg.role === 'assistant') app.turns.pop()
+  if (app.turns.length) await reply(app.currentId)
+}
+
+function persist(meta: ChatMeta, turns: Turn[]): Promise<void> {
+  if (meta.deletedAt) return Promise.resolve()
+  return db.saveChat($state.snapshot(meta), $state.snapshot(turns) as Turn[])
+}
+
+// An assistant turn that produced nothing (error, refusal, instant stop) can't be sent back to the API.
+const sendable = (turn: Turn) => turn.msg.role === 'user' || turn.msg.content.length > 0
+
+async function reply(chatId: string): Promise<void> {
+  const turns = app.turns
+  const meta = app.chats.find((c) => c.id === chatId)
+  if (!meta) return
+
+  const messages = turns.filter(sendable).map((turn) => $state.snapshot(turn.msg))
+  const model = settings.model
+  turns.push({ id: uid(), msg: { role: 'assistant', content: '' }, model })
+  const turn = turns[turns.length - 1]!
+
+  meta.updatedAt = Date.now()
+  app.chats = [meta, ...app.chats.filter((c) => c !== meta)]
+  live = { id: chatId, turns }
+  app.streamingId = chatId
+  const controller = (abort = new AbortController())
+  void persist(meta, turns)
+
+  // Text deltas are buffered and flushed once per frame so a fast stream doesn't re-render per token.
+  let text = ''
+  let frame = 0
+  const flush = () => {
+    frame = 0
+    turn.msg.content = text
+  }
+
+  try {
+    const message = await streamReply({
+      apiKey: settings.apiKey,
+      model,
+      maxTokens: Math.min(64_000, app.models.find((m) => m.id === model)?.maxTokens ?? 64_000),
+      system: settings.system.trim(),
+      messages,
+      signal: controller.signal,
+      onText: (delta) => {
+        text += delta
+        frame ||= requestAnimationFrame(flush)
+      },
+    })
+    cancelAnimationFrame(frame)
+    // Keep the full content blocks (not just the text) so later turns replay them unchanged.
+    turn.msg.content = message.content
+    turn.stopReason = message.stop_reason
+  } catch (e) {
+    cancelAnimationFrame(frame)
+    turn.msg.content = text
+    if (controller.signal.aborted) turn.stopReason = 'aborted'
+    else turn.error = await describeError(e)
+  } finally {
+    app.streamingId = null
+    live = null
+    abort = null
+    meta.updatedAt = Date.now()
+    await persist(meta, turns)
+  }
+}
