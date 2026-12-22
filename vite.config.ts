@@ -9,7 +9,8 @@ export default defineConfig({
   plugins: [
     svelte(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // The app decides when to switch to a new version (src/lib/update.ts), so a reload never cuts off a reply.
+      registerType: 'prompt',
       includeAssets: ['favicon.ico', 'logo.svg', 'apple-touch-icon-180x180.png'],
       workbox: { globPatterns: ['**/*.{js,css,html,svg,png,ico}'] },
       manifest: {

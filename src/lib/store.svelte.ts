@@ -6,6 +6,7 @@ import { connect, server } from './server.svelte'
 import { read, saveSettings, settings, write } from './settings.svelte'
 import { pushChat, syncChats } from './sync'
 import type { ChatMeta, Turn } from './types'
+import { watchUpdates } from './update'
 
 const LS_MODELS = 'leanchat:models'
 const DAY = 86_400_000
@@ -54,6 +55,9 @@ export async function init(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void (server.info ? syncNow() : reconnect())
   })
+
+  // A reload would drop a reply that is streaming into this tab, or a message being typed.
+  watchUpdates(() => app.streamingId !== null || [...document.querySelectorAll('textarea')].some((el) => el.value !== ''))
 }
 
 /** Returns an error message, or '' on success. */
