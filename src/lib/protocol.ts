@@ -108,3 +108,17 @@ export type SessionEvent =
   | { t: 'item'; item: Item }
   | { t: 'delta'; id: string; text: string }
   | { t: 'running'; running: boolean }
+
+/** One string that carries a server's address and key, so connecting is a single paste. */
+export function connectCode(url: string, key: string): string {
+  return btoa(`${url} ${key}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+export function readConnectCode(code: string): { url: string; key: string } | null {
+  try {
+    const [url, key, ...rest] = atob(code.trim().replace(/-/g, '+').replace(/_/g, '/')).split(' ')
+    return url && key && !rest.length ? { url, key } : null
+  } catch {
+    return null
+  }
+}

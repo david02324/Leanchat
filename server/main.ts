@@ -5,7 +5,7 @@ import { createServer as createTlsServer } from 'node:https'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { API_VERSION, type DirList, type PermissionMode, type Project, type SendBody, type ServerInfo } from '../src/lib/protocol.ts'
+import { API_VERSION, connectCode, type DirList, type PermissionMode, type Project, type SendBody, type ServerInfo } from '../src/lib/protocol.ts'
 import * as agent from './agent.ts'
 import * as store from './store.ts'
 
@@ -274,11 +274,8 @@ server.listen(Number(args.port), args.host, () => {
   const scheme = tls ? 'https' : 'http'
   const local = args.url?.replace(/\/+$/, '') ?? `${scheme}://localhost:${args.port}`
   console.log(`LeanCode server listening on ${scheme}://${args.host}:${args.port}`)
-  console.log(`Key: ${store.key}`)
-  if (args.standalone) {
-    console.log(`Open ${local}/#key=${store.key}`)
-  } else {
-    console.log(`Accepting connections from ${args.origin.join(', ')}`)
-    console.log(`On this machine, open ${args.origin[0]}/#server=${local}&key=${store.key}`)
-  }
+  const code = connectCode(local, store.key)
+  console.log(`Connect code: ${code}`)
+  if (!args.standalone) console.log(`Accepting connections from ${args.origin.join(', ')}`)
+  console.log(`Or open ${args.standalone ? local : args.origin[0]}/#connect=${code}`)
 })

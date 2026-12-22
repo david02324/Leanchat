@@ -1,6 +1,7 @@
 <script lang="ts">
   import { code, loadAccount } from '../lib/code.svelte'
   import { t } from '../lib/i18n'
+  import { connectCode } from '../lib/protocol'
   import { disconnect, server } from '../lib/server.svelte'
   import { app, connectServer, removeAllChats, saveSettings, setApiKey, settings } from '../lib/store.svelte'
 
@@ -9,8 +10,8 @@
   let checking = $state(false)
   let key = $state(settings.apiKey)
   let system = $state(settings.system)
-  let serverUrl = $state(settings.serverUrl)
-  let serverKey = $state(settings.serverKey)
+  const connected = settings.serverUrl ? connectCode(settings.serverUrl, settings.serverKey) : ''
+  let serverCode = $state(connected)
   let error = $state('')
   let serverError = $state('')
   let busy = $state(false)
@@ -40,12 +41,11 @@
       busy = false
       if (error) return
     }
-    const url = serverUrl.trim()
-    if (!url) {
+    if (!serverCode.trim()) {
       if (settings.serverUrl) disconnect()
-    } else if (url !== settings.serverUrl || serverKey.trim() !== settings.serverKey || !server.info) {
+    } else if (serverCode.trim() !== connected || !server.info) {
       busy = true
-      serverError = await connectServer(url, serverKey)
+      serverError = await connectServer(serverCode)
       busy = false
       if (serverError) return
     }
@@ -105,12 +105,8 @@
     <p class="muted small">{auth === 'apiKey' ? `${t.keyHelp} ` : ''}{t.localOnly}</p>
 
     <label>
-      <span>{t.serverUrl}</span>
-      <input bind:value={serverUrl} placeholder="https://…" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" />
-    </label>
-    <label>
-      <span>{t.serverKey}</span>
-      <input type="password" bind:value={serverKey} autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <span>{t.serverCode}</span>
+      <input type="password" bind:value={serverCode} autocomplete="off" autocapitalize="off" spellcheck="false" />
     </label>
     {#if serverError}
       <p class="err">{serverError}</p>

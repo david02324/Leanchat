@@ -52,8 +52,8 @@ npm run server                  # connect from https://leanchat.duckdns.org
 npm run build && npm run server -- --standalone   # or serve the web app from the server itself
 ```
 
-The server prints its key and a link that connects in one click. Otherwise enter the address and key under
-Settings. It needs Node 22.18 or newer.
+The server prints a connect code, which holds its address and key, and a link that connects in one click.
+Paste the code on first run or under Settings. It needs Node 22.18 or newer.
 
 Settings chooses how the agent signs in:
 

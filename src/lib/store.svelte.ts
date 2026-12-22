@@ -1,7 +1,9 @@
 import * as db from './db'
 import { describeError, isAuthError, listModels, preload, streamReply, type ModelInfo } from './claude'
 import { loadProjects } from './code.svelte'
+import { t } from './i18n'
 import { loadMarkdown } from './markdown.svelte'
+import { readConnectCode } from './protocol'
 import { connect, server } from './server.svelte'
 import { read, saveSettings, settings, write } from './settings.svelte'
 import { pushChat, syncChats } from './sync'
@@ -43,12 +45,11 @@ export async function init(): Promise<void> {
     if (settings.apiKey) preload()
   })
 
-  // A link from the server's own startup message carries the address and key in the fragment.
-  const link = new URLSearchParams(location.hash.slice(1))
-  const key = link.get('key')
-  if (key) {
+  // A link from the server's own startup message carries its connect code in the fragment.
+  const code = new URLSearchParams(location.hash.slice(1)).get('connect')
+  if (code) {
     history.replaceState(null, '', location.pathname + location.search)
-    void connectServer(link.get('server') ?? location.origin, key)
+    void connectServer(code)
   } else {
     void reconnect()
   }
@@ -61,7 +62,13 @@ export async function init(): Promise<void> {
 }
 
 /** Returns an error message, or '' on success. */
-export async function connectServer(address: string, key: string): Promise<string> {
+export async function connectServer(code: string): Promise<string> {
+  const target = readConnectCode(code)
+  if (!target) return t.errServerCode
+  return connectTo(target.url, target.key)
+}
+
+async function connectTo(address: string, key: string): Promise<string> {
   const error = await connect(address, key)
   if (!error) {
     // Someone who connects a server without ever entering an API key is here for the Claude Code login.
@@ -76,7 +83,7 @@ export async function connectServer(address: string, key: string): Promise<strin
 }
 
 async function reconnect(): Promise<void> {
-  if (settings.serverUrl) await connectServer(settings.serverUrl, settings.serverKey)
+  if (settings.serverUrl) await connectTo(settings.serverUrl, settings.serverKey)
 }
 
 /** Merges chats with the server, then reloads whatever on screen changed underneath. */

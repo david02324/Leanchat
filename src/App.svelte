@@ -32,7 +32,6 @@
   // First run: start with an API key, or connect to a LeanCode server that is already running.
   let onboard = $state<'key' | 'server'>('key')
   let serverDraft = $state('')
-  let serverKeyDraft = $state('')
   let serverError = $state('')
   let scroller = $state<HTMLElement>()
   let input = $state<HTMLTextAreaElement>()
@@ -112,7 +111,7 @@
     e.preventDefault()
     if (!serverDraft.trim() || keyBusy) return
     keyBusy = true
-    serverError = await connectServer(serverDraft, serverKeyDraft)
+    serverError = await connectServer(serverDraft)
     keyBusy = false
     // Without an API key, Code mode is what the server is for.
     if (!serverError && !settings.apiKey) setMode('code')
@@ -330,25 +329,16 @@
             <form class="card" onsubmit={submitServer}>
               <h1>{t.onboardServerTitle}</h1>
               <input
-                bind:value={serverDraft}
-                placeholder="https://…"
-                inputmode="url"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                aria-label={t.serverUrl}
-              />
-              <input
                 type="password"
-                bind:value={serverKeyDraft}
-                placeholder={t.serverKey}
+                bind:value={serverDraft}
+                placeholder={t.serverCode}
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
-                aria-label={t.serverKey}
+                aria-label={t.serverCode}
               />
               {#if serverError}<p class="err">{serverError}</p>{/if}
-              <button class="primary" disabled={!serverDraft.trim() || !serverKeyDraft.trim() || keyBusy}>{t.connect}</button>
+              <button class="primary" disabled={!serverDraft.trim() || keyBusy}>{t.connect}</button>
               <p class="muted small">{t.onboardServerHelp}</p>
             </form>
           {/if}
