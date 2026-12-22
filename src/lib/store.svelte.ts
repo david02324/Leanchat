@@ -1,34 +1,16 @@
 import * as db from './db'
 import { describeError, isAuthError, listModels, preload, streamReply, type ModelInfo } from './claude'
+import { loadProjects } from './code.svelte'
 import { loadMarkdown } from './markdown.svelte'
+import { connect, server } from './server.svelte'
+import { read, saveSettings, settings, write } from './settings.svelte'
+import { pushChat, syncChats } from './sync'
 import type { ChatMeta, Turn } from './types'
 
-const LS_SETTINGS = 'leanchat:settings'
 const LS_MODELS = 'leanchat:models'
 const DAY = 86_400_000
 
-function read<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function write(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Storage can be unavailable (private mode, quota); the app still works for this session.
-  }
-}
-
-export const settings = $state(read(LS_SETTINGS, { apiKey: '', model: 'claude-opus-5-5', system: '' }))
-
-export function saveSettings(): void {
-  write(LS_SETTINGS, settings)
-}
+export { saveSettings, settings }
 
 const cachedModels = read(LS_MODELS, { at: 0, list: [] as ModelInfo[] })
 
@@ -59,6 +41,54 @@ export async function init(): Promise<void> {
     void loadMarkdown()
     if (settings.apiKey) preload()
   })
+
+  // A link from the server's own startup message carries the address and key in the fragment.
+  const link = new URLSearchParams(location.hash.slice(1))
+  const key = link.get('key')
+  if (key) {
+    history.replaceState(null, '', location.pathname + location.search)
+    void connectServer(link.get('server') ?? location.origin, key)
+  } else {
+    void reconnect()
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void (server.info ? syncNow() : reconnect())
+  })
+}
+
+/** Returns an error message, or '' on success. */
+export async function connectServer(address: string, key: string): Promise<string> {
+  const error = await connect(address, key)
+  if (!error) {
+    // Someone who connects a server without ever entering an API key is here for the Claude Code login.
+    if (!settings.apiKey && settings.auth === 'apiKey') {
+      settings.auth = 'login'
+      saveSettings()
+    }
+    void syncNow()
+    void loadProjects()
+  }
+  return error
+}
+
+async function reconnect(): Promise<void> {
+  if (settings.serverUrl) await connectServer(settings.serverUrl, settings.serverKey)
+}
+
+/** Merges chats with the server, then reloads whatever on screen changed underneath. */
+export async function syncNow(): Promise<void> {
+  if (!server.info) return
+  try {
+    const changed = await syncChats(app.streamingId)
+    if (!changed.size) return
+    app.chats = await db.listChats()
+    const id = app.currentId
+    if (!id || !changed.has(id)) return
+    if (app.chats.some((c) => c.id === id)) app.turns = await db.getTurns(id)
+    else newChat()
+  } catch {
+    // Offline or the server is down; the next sync catches up.
+  }
 }
 
 export async function refreshModels(): Promise<void> {
@@ -108,7 +138,11 @@ export async function removeChat(id: string): Promise<void> {
   if (app.streamingId === id) stop()
   app.chats = app.chats.filter((c) => c.id !== id)
   if (app.currentId === id) newChat()
-  await db.deleteChats([id])
+  pushDeleted(await db.deleteChats([id]))
+}
+
+function pushDeleted(tombstones: ChatMeta[]): void {
+  if (server.info) for (const meta of tombstones) void pushChat(meta, [])
 }
 
 export async function removeAllChats(): Promise<void> {
@@ -117,7 +151,7 @@ export async function removeAllChats(): Promise<void> {
   stop()
   app.chats = []
   newChat()
-  await db.deleteChats(ids)
+  pushDeleted(await db.deleteChats(ids))
 }
 
 export function stop(): void {
@@ -205,5 +239,6 @@ async function reply(chatId: string): Promise<void> {
     abort = null
     meta.updatedAt = Date.now()
     await persist(meta, turns)
+    if (server.info && !meta.deletedAt) void pushChat($state.snapshot(meta), $state.snapshot(turns) as Turn[])
   }
 }

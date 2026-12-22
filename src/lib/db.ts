@@ -1,6 +1,6 @@
 import type { ChatMeta, Turn } from './types'
 
-// The only module that touches persistence. A sync backend plugs in here later.
+// The only module that touches IndexedDB. Sync with a server (sync.ts) reads and writes through it.
 
 let dbp: Promise<IDBDatabase> | undefined
 
@@ -30,10 +30,14 @@ function done(tx: IDBTransaction): Promise<void> {
   })
 }
 
-export async function listChats(): Promise<ChatMeta[]> {
+/** Every chat's metadata, tombstones included. */
+export async function allMeta(): Promise<ChatMeta[]> {
   const db = await open()
-  const all = await result<ChatMeta[]>(db.transaction('meta').objectStore('meta').getAll())
-  return all.filter((c) => !c.deletedAt).sort((a, b) => b.updatedAt - a.updatedAt)
+  return result<ChatMeta[]>(db.transaction('meta').objectStore('meta').getAll())
+}
+
+export async function listChats(): Promise<ChatMeta[]> {
+  return (await allMeta()).filter((c) => !c.deletedAt).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
 export async function getTurns(id: string): Promise<Turn[]> {
@@ -49,14 +53,20 @@ export async function saveChat(meta: ChatMeta, turns: Turn[]): Promise<void> {
   await done(tx)
 }
 
-/** Drops the messages but keeps a tombstone, so a deletion can propagate once sync exists. */
-export async function deleteChats(ids: string[]): Promise<void> {
+/** Drops the messages but keeps a tombstone, so the deletion can reach other devices. Returns the tombstones. */
+export async function deleteChats(ids: string[]): Promise<ChatMeta[]> {
+  const now = Date.now()
+  const tombstones = ids.map((id): ChatMeta => ({ id, title: '', createdAt: now, updatedAt: now, deletedAt: now }))
+  await putTombstones(tombstones)
+  return tombstones
+}
+
+export async function putTombstones(tombstones: ChatMeta[]): Promise<void> {
   const db = await open()
   const tx = db.transaction(['meta', 'turns'], 'readwrite')
-  const now = Date.now()
-  for (const id of ids) {
-    tx.objectStore('meta').put({ id, title: '', createdAt: now, updatedAt: now, deletedAt: now } satisfies ChatMeta)
-    tx.objectStore('turns').delete(id)
+  for (const meta of tombstones) {
+    tx.objectStore('meta').put(meta)
+    tx.objectStore('turns').delete(meta.id)
   }
   await done(tx)
 }

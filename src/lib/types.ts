@@ -12,7 +12,7 @@ export interface Turn {
 
 /**
  * Chat metadata. Kept separate from the turns so the chat list loads without reading every message.
- * `updatedAt` and the `deletedAt` tombstone exist so a future sync layer can merge by last-write-wins.
+ * `updatedAt` and the `deletedAt` tombstone let sync merge two copies by last write wins.
  */
 export interface ChatMeta {
   id: string
