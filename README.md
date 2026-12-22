@@ -73,6 +73,8 @@ from the login. Chat mode always calls the Claude API from the browser, so it ne
 | `--host` | `127.0.0.1` | Keep it on loopback and put an HTTPS proxy such as Tailscale Serve in front. |
 | `--standalone` | off | Serve `dist/` too, and refuse every other origin. |
 | `--origin` | `https://leanchat.duckdns.org` | Page allowed to connect when not standalone. Repeatable. |
+| `--cert`, `--key` | | PEM files to serve HTTPS from directly. A renewed certificate is reloaded without a restart. |
+| `--url` | | The address the server is reached at, used in the link it prints. |
 
 Reaching the server from another device needs an `https://` address: a page served over HTTPS cannot call
 plain `http://`, except on localhost.

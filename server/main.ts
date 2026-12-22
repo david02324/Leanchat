@@ -1,6 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import { createReadStream, existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, statSync, watchFile } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer as createTlsServer } from 'node:https'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -16,6 +17,11 @@ const { values: args } = parseArgs({
     standalone: { type: 'boolean', default: false },
     // Pages allowed to connect when not standalone.
     origin: { type: 'string', multiple: true, default: ['https://leanchat.duckdns.org'] },
+    // Serve HTTPS itself from this certificate chain and private key (PEM files), instead of sitting behind a proxy.
+    cert: { type: 'string' },
+    key: { type: 'string' },
+    // The address people reach the server at, for the link printed at startup.
+    url: { type: 'string' },
   },
 })
 
@@ -209,7 +215,7 @@ function serveStatic(res: ServerResponse, pathname: string): void {
   createReadStream(file).pipe(res)
 }
 
-const server = createServer(async (req, res) => {
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://localhost')
   try {
     if (!url.pathname.startsWith('/api/')) {
@@ -243,11 +249,31 @@ const server = createServer(async (req, res) => {
     const error = e instanceof Error ? e.message : String(e)
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error }))
   }
-})
+}
+
+const tls = args.cert && args.key ? { cert: args.cert, key: args.key } : null
+const pems = () => ({ cert: readFileSync(tls!.cert), key: readFileSync(tls!.key) })
+
+function serveTls() {
+  const secure = createTlsServer(pems(), handle)
+  // A renewed certificate is picked up without a restart, which would end running sessions.
+  watchFile(tls!.cert, { interval: 60_000 }, () => {
+    try {
+      secure.setSecureContext(pems())
+      console.log('Reloaded the TLS certificate')
+    } catch (e) {
+      console.error('Could not reload the TLS certificate', e)
+    }
+  })
+  return secure
+}
+
+const server = tls ? serveTls() : createServer(handle)
 
 server.listen(Number(args.port), args.host, () => {
-  const local = `http://localhost:${args.port}`
-  console.log(`LeanCode server listening on http://${args.host}:${args.port}`)
+  const scheme = tls ? 'https' : 'http'
+  const local = args.url?.replace(/\/+$/, '') ?? `${scheme}://localhost:${args.port}`
+  console.log(`LeanCode server listening on ${scheme}://${args.host}:${args.port}`)
   console.log(`Key: ${store.key}`)
   if (args.standalone) {
     console.log(`Open ${local}/#key=${store.key}`)
