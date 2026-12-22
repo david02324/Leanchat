@@ -256,6 +256,7 @@
         <select class="model" bind:value={settings.permissionMode} onchange={saveSettings} aria-label={t.permMode}>
           <option value="default">{t.permDefault}</option>
           <option value="acceptEdits">{t.permAcceptEdits}</option>
+          <option value="auto">{t.permAuto}</option>
           <option value="plan">{t.permPlan}</option>
         </select>
         <select class="model" bind:value={settings.codeModel} onchange={saveSettings} aria-label={t.model}>

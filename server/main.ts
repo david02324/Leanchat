@@ -86,7 +86,7 @@ function project(id: string): Project {
   return found
 }
 
-const MODES: PermissionMode[] = ['default', 'acceptEdits', 'plan']
+const MODES: PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan']
 
 function message(input: { text?: unknown; mode?: unknown; model?: unknown; auth?: unknown; apiKey?: unknown }): SendBody {
   const text = typeof input.text === 'string' ? input.text.trim() : ''

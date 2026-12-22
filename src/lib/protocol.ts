@@ -29,7 +29,8 @@ export interface DirList {
   dirs: { name: string; path: string }[]
 }
 
-export type PermissionMode = 'default' | 'acceptEdits' | 'plan'
+/** 'auto' lets a classifier model approve or deny each action instead of asking. */
+export type PermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan'
 
 /** A model the agent can run on, as the server's Claude Code reports it. */
 export interface CodeModel {
