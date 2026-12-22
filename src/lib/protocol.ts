@@ -1,0 +1,110 @@
+// Wire format between the web app and server/. Erasable TypeScript only: Node runs the server without a build.
+
+/** Bumped on a breaking API change, so an old server is reported instead of half-working. */
+export const API_VERSION = 1
+
+export interface ServerInfo {
+  version: number
+  home: string
+  standalone: boolean
+}
+
+/** A directory the agent works in. */
+export interface Project {
+  id: string
+  path: string
+  name: string
+}
+
+export interface SessionInfo {
+  id: string
+  title: string
+  updatedAt: number
+  running: boolean
+}
+
+export interface DirList {
+  path: string
+  parent: string | null
+  dirs: { name: string; path: string }[]
+}
+
+export type PermissionMode = 'default' | 'acceptEdits' | 'plan'
+
+/** A model the agent can run on, as the server's Claude Code reports it. */
+export interface CodeModel {
+  id: string
+  name: string
+}
+
+/** How the agent pays for its requests: the browser's API key, or the Claude Code login on the server machine. */
+export type AuthMode = 'apiKey' | 'login'
+
+/** The Claude Code login on the server machine: whether it works, what it offers, and its plan usage. */
+export interface Account {
+  login: { ok: boolean; plan?: string; email?: string }
+  models: CodeModel[]
+  usage: Usage | null
+}
+
+export interface SendBody {
+  text: string
+  mode: PermissionMode
+  /** A CodeModel id; '' leaves the choice to Claude Code's own setting. */
+  model: string
+  auth: AuthMode
+  /** Required with `auth: 'apiKey'`. */
+  apiKey?: string
+}
+
+export interface PermissionBody {
+  allow: boolean
+  always?: boolean
+  /** Fills in an AskUserQuestion form: question text to the chosen answer, several choices joined with ", ". */
+  answers?: Record<string, string>
+}
+
+/** The shape of an AskUserQuestion tool call's input. */
+export interface Question {
+  question: string
+  header: string
+  multiSelect?: boolean
+  options: { label: string; description: string }[]
+}
+
+/** Plan limits of a claude.ai login. Not available with an API key. */
+export interface Usage {
+  plan: string | null
+  windows: {
+    kind: 'five_hour' | 'seven_day' | 'model'
+    /** Model name, for a per-model window. */
+    name?: string
+    /** Percent used, 0 to 100. */
+    used: number
+    resetsAt: number | null
+  }[]
+}
+
+/** One row of a Code session. The server flattens the agent's messages into these, live and from disk alike. */
+export type Item =
+  | { id: string; kind: 'user'; text: string }
+  | { id: string; kind: 'text'; text: string; streaming?: boolean }
+  | {
+      id: string
+      kind: 'tool'
+      name: string
+      input: unknown
+      result?: string
+      error?: boolean
+      /** Set once the tool needed the user's permission. */
+      ask?: 'pending' | 'allowed' | 'denied'
+      reason?: string
+    }
+  | { id: string; kind: 'notice'; text: string; error?: boolean; /** 'auth': the credential was refused. */ code?: 'auth' }
+
+/** A session stream opens with a snapshot, so a reconnecting client needs no replay. */
+export type SessionEvent =
+  | { t: 'snapshot'; items: Item[]; running: boolean }
+  | { t: 'item'; item: Item }
+  | { t: 'delta'; id: string; text: string }
+  | { t: 'running'; running: boolean }
