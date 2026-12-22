@@ -1026,13 +1026,8 @@ dialog::backdrop {
 }
 
 /* While the on-screen keyboard is open (see keyboard.ts), the app occupies exactly what is visible. */
-html.kb,
-html.kb body,
 html.kb .app {
   height: var(--kb-height);
-}
-
-html.kb .app {
   margin-top: var(--kb-top);
 }
 
