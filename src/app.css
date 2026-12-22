@@ -675,6 +675,289 @@ dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
+/* ---------- code mode ---------- */
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 2px 8px 6px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--hover);
+}
+
+.tabs button {
+  flex: 1;
+  padding: 5px;
+  border-radius: 8px;
+  color: var(--mut);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.tabs .on {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.proj {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.proj select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.proj .chat-del {
+  opacity: 0.6;
+}
+
+/* Something is running. */
+.live {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--acc);
+  animation: blink 1.2s infinite;
+}
+
+.tool {
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.88rem;
+}
+
+.tool summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool summary span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mut);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+}
+
+.tool summary .live {
+  margin: 0;
+}
+
+.tool em {
+  color: var(--err);
+  font-style: normal;
+}
+
+.tool.bad {
+  border-color: var(--err);
+}
+
+.tool pre {
+  max-height: 320px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  font: 0.8rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool .out {
+  background: var(--code);
+  border-radius: 0 0 10px 10px;
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 14px;
+}
+
+.ask p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.ask button {
+  padding: 7px 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.field .tabs {
+  margin: 0;
+}
+
+.ok {
+  color: var(--acc);
+  font-size: 0.9rem;
+}
+
+.sheet code,
+.err code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.qform {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 8px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.qform fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.qform legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.chip {
+  margin-right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--mut);
+  font-size: 0.78rem;
+}
+
+.opt {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+}
+
+.opt span {
+  color: var(--mut);
+  font-size: 0.85rem;
+}
+
+.opt.on {
+  border-color: var(--acc);
+  background: var(--panel);
+}
+
+.qform .ask {
+  margin: 0;
+}
+
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 8px 0;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.82rem;
+}
+
+.usage p {
+  margin: 0;
+}
+
+.use {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.use small {
+  font-size: 0.75rem;
+}
+
+.bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--acc);
+}
+
+.bar.hot i {
+  background: var(--err);
+}
+
+/* Two pickers share the header in Code mode. */
+.top .model + .model {
+  max-width: 34vw;
+}
+
+.composer > .err {
+  max-width: 760px;
+  margin: 0 auto 6px;
+}
+
+.dirs {
+  display: flex;
+  flex-direction: column;
+  height: min(40dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.dirs button {
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 0.93rem;
+}
+
+.dirs button:hover {
+  background: var(--hover);
+}
+
 /* ---------- mobile ---------- */
 
 @media (max-width: 767px) {

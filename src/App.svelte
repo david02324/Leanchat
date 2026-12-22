@@ -1,7 +1,12 @@
 <script lang="ts">
+  import CodeItem from './components/CodeItem.svelte'
   import Message from './components/Message.svelte'
+  import ProjectPicker from './components/ProjectPicker.svelte'
   import Settings from './components/Settings.svelte'
+  import { code, interrupt, newSession, openSession, removeProject, selectProject, sendCode } from './lib/code.svelte'
   import { t } from './lib/i18n'
+  import type { Usage } from './lib/protocol'
+  import { server } from './lib/server.svelte'
   import {
     app,
     init,
@@ -26,10 +31,24 @@
   let scroller = $state<HTMLElement>()
   let input = $state<HTMLTextAreaElement>()
   let keyInput = $state<HTMLInputElement>()
+  let picker = $state(false)
   let stick = true
 
-  const busy = $derived(app.streamingId !== null)
-  const busyHere = $derived(busy && app.streamingId === app.currentId)
+  // Code mode exists only while a server is connected; without one this is the plain chat app.
+  const codeMode = $derived(server.info !== null && settings.mode === 'code')
+  const busy = $derived(codeMode ? code.running : app.streamingId !== null)
+  const busyHere = $derived(codeMode ? code.running : busy && app.streamingId === app.currentId)
+  // Why Code mode cannot run right now, if the sign-in is the reason.
+  const authProblem = $derived(
+    settings.auth === 'apiKey'
+      ? settings.apiKey
+        ? ''
+        : t.codeNeedsKey
+      : code.account && !code.account.login.ok
+        ? `${t.loginOff} ${t.loginGuide}`
+        : '',
+  )
+  const empty = $derived(codeMode ? !code.items.length : !app.turns.length)
 
   void init()
 
@@ -51,6 +70,9 @@
     const last = app.turns.at(-1)
     void last?.msg.content
     void app.turns.length
+    const item = code.items.at(-1)
+    if (item?.kind === 'text') void item.text
+    void code.items.length
     if (stick && scroller) scroller.scrollTop = scroller.scrollHeight
   })
 
@@ -66,11 +88,11 @@
   }
 
   function submit() {
-    if (!draft.trim() || busy) return
+    if (!draft.trim() || busy || (codeMode && authProblem)) return
     const text = draft
     draft = ''
     stick = true
-    void send(text)
+    void (codeMode ? sendCode(text) : send(text))
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -94,9 +116,41 @@
     void openChat(id)
   }
 
+  function pickSession(id: string) {
+    stick = true
+    app.sidebar = false
+    openSession(id)
+  }
+
   function start() {
-    newChat()
+    if (codeMode) newSession()
+    else newChat()
+    app.sidebar = false
     if (!touch) input?.focus()
+  }
+
+  function setMode(mode: 'chat' | 'code') {
+    settings.mode = mode
+    saveSettings()
+  }
+
+  function onProject(e: Event & { currentTarget: HTMLSelectElement }) {
+    const value = e.currentTarget.value
+    if (value !== '+') return void selectProject(value)
+    // "Add project…" is an action, not a selection: put the real one back and open the picker.
+    e.currentTarget.value = settings.projectId
+    picker = true
+  }
+
+  const windowName = (w: Usage['windows'][number]) => (w.kind === 'model' ? w.name : w.kind === 'five_hour' ? t.use5h : t.use7d)
+
+  function resetTime(at: number): string {
+    const soon = at - Date.now() < 86_400_000
+    return new Intl.DateTimeFormat(undefined, soon ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' }).format(at)
+  }
+
+  function dropProject() {
+    if (confirm(t.confirmRemoveProject)) void removeProject(settings.projectId)
   }
 
   function remove(id: string) {
@@ -108,22 +162,69 @@
   <aside class="side">
     <div class="side-top">
       <strong class="brand">Leanchat</strong>
-      <button class="icon" onclick={start} aria-label={t.newChat} title={t.newChat}>
+      <button class="icon" onclick={start} aria-label={codeMode ? t.newSession : t.newChat} title={codeMode ? t.newSession : t.newChat}>
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
       </button>
     </div>
-    <nav class="chats">
-      {#each app.chats as chat (chat.id)}
-        <div class="chat" class:active={chat.id === app.currentId}>
-          <button class="chat-open" onclick={() => pick(chat.id)}>{chat.title}</button>
-          <button class="icon chat-del" onclick={() => remove(chat.id)} aria-label={t.deleteChat} title={t.deleteChat}>
+    {#if server.info}
+      <div class="tabs">
+        <button class:on={!codeMode} aria-pressed={!codeMode} onclick={() => setMode('chat')}>{t.chat}</button>
+        <button class:on={codeMode} aria-pressed={codeMode} onclick={() => setMode('code')}>{t.code}</button>
+      </div>
+    {/if}
+    {#if codeMode}
+      <div class="proj">
+        <select class="model" value={settings.projectId} onchange={onProject} aria-label={t.project}>
+          {#if !settings.projectId}<option value="">{t.noProjects}</option>{/if}
+          {#each code.projects as p (p.id)}
+            <option value={p.id}>{p.name}</option>
+          {/each}
+          <option value="+">{t.addProject}</option>
+        </select>
+        {#if settings.projectId}
+          <button class="icon chat-del" onclick={dropProject} aria-label={t.removeProject} title={t.removeProject}>
             <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
-        </div>
-      {:else}
-        <p class="muted pad">{t.noChats}</p>
-      {/each}
-    </nav>
+        {/if}
+      </div>
+      <nav class="chats">
+        {#each code.sessions as session (session.id)}
+          <div class="chat" class:active={session.id === code.sessionId}>
+            <button class="chat-open" onclick={() => pickSession(session.id)}>
+              {#if session.running}<i class="live"></i>{/if}{session.title}
+            </button>
+          </div>
+        {:else}
+          <p class="muted pad">{t.noSessions}</p>
+        {/each}
+      </nav>
+    {:else}
+      <nav class="chats">
+        {#each app.chats as chat (chat.id)}
+          <div class="chat" class:active={chat.id === app.currentId}>
+            <button class="chat-open" onclick={() => pick(chat.id)}>{chat.title}</button>
+            <button class="icon chat-del" onclick={() => remove(chat.id)} aria-label={t.deleteChat} title={t.deleteChat}>
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          </div>
+        {:else}
+          <p class="muted pad">{t.noChats}</p>
+        {/each}
+      </nav>
+    {/if}
+    {#if codeMode && settings.auth === 'login' && code.account?.usage}
+      <div class="usage">
+        <p class="muted small">{t.usage}{code.account.usage.plan ? ` · ${code.account.usage.plan}` : ''}</p>
+        {#each code.account.usage.windows as w (w.kind + (w.name ?? ''))}
+          <div class="use">
+            <span>{windowName(w)}</span>
+            {#if w.resetsAt}<small class="muted">{t.resets} {resetTime(w.resetsAt)}</small>{/if}
+            <b>{Math.round(w.used)}%</b>
+            <div class="bar" class:hot={w.used >= 80}><i style:width="{Math.min(100, w.used)}%"></i></div>
+          </div>
+        {/each}
+      </div>
+    {/if}
     <button class="side-foot" onclick={() => ((app.settings = true), (app.sidebar = false))}>
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /></svg>
       {t.settings}
@@ -136,21 +237,53 @@
       <button class="icon menu" onclick={() => (app.sidebar = true)} aria-label={t.menu} title={t.menu}>
         <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
       </button>
-      <select class="model" bind:value={settings.model} onchange={saveSettings} aria-label={t.model}>
-        {#if !app.models.some((m) => m.id === settings.model)}
-          <option value={settings.model}>{settings.model}</option>
-        {/if}
-        {#each app.models as m (m.id)}
-          <option value={m.id}>{m.name}</option>
-        {/each}
-      </select>
+      {#if codeMode}
+        <select class="model" bind:value={settings.permissionMode} onchange={saveSettings} aria-label={t.permMode}>
+          <option value="default">{t.permDefault}</option>
+          <option value="acceptEdits">{t.permAcceptEdits}</option>
+          <option value="plan">{t.permPlan}</option>
+        </select>
+        <select class="model" bind:value={settings.codeModel} onchange={saveSettings} aria-label={t.model}>
+          <option value="">{t.modelDefault}</option>
+          {#each code.account?.models ?? [] as m (m.id)}
+            <option value={m.id}>{m.name}</option>
+          {/each}
+          {#if settings.codeModel && !code.account?.models.some((m) => m.id === settings.codeModel)}
+            <option value={settings.codeModel}>{settings.codeModel}</option>
+          {/if}
+        </select>
+      {:else}
+        <select class="model" bind:value={settings.model} onchange={saveSettings} aria-label={t.model}>
+          {#if !app.models.some((m) => m.id === settings.model)}
+            <option value={settings.model}>{settings.model}</option>
+          {/if}
+          {#each app.models as m (m.id)}
+            <option value={m.id}>{m.name}</option>
+          {/each}
+        </select>
+      {/if}
       <span class="grow"></span>
-      <button class="icon menu" onclick={start} aria-label={t.newChat} title={t.newChat}>
+      <button class="icon menu" onclick={start} aria-label={codeMode ? t.newSession : t.newChat} title={codeMode ? t.newSession : t.newChat}>
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
       </button>
     </header>
 
-    {#if !settings.apiKey}
+    {#if codeMode && !settings.projectId}
+      <div class="scroll center">
+        <div class="card">
+          <h1>{t.projectTitle}</h1>
+          <p class="muted">{t.projectHelp}</p>
+          <button class="primary" onclick={() => (picker = true)}>{t.addProject}</button>
+        </div>
+      </div>
+    {:else if !codeMode && settings.auth === 'login'}
+      <div class="scroll center">
+        <div class="card">
+          <p class="muted">{t.chatNeedsKey}</p>
+          <button class="primary" onclick={() => (app.settings = true)}>{t.settings}</button>
+        </div>
+      </div>
+    {:else if !codeMode && !settings.apiKey}
       <div class="scroll center">
         <form class="card" onsubmit={submitKey}>
           <h1>{t.keyTitle}</h1>
@@ -171,8 +304,14 @@
         </form>
       </div>
     {:else}
-      <div class="scroll" class:center={!app.turns.length} bind:this={scroller} onscroll={onScroll}>
-        {#if app.turns.length}
+      <div class="scroll" class:center={empty} bind:this={scroller} onscroll={onScroll}>
+        {#if codeMode && !empty}
+          <div class="col">
+            {#each code.items as item (item.id)}
+              <CodeItem {item} />
+            {/each}
+          </div>
+        {:else if !empty}
           <div class="col">
             {#each app.turns as turn, i (turn.id)}
               <Message
@@ -184,11 +323,16 @@
             {/each}
           </div>
         {:else}
-          <p class="hello">{t.empty}</p>
+          <p class="hello">{codeMode ? t.emptyCode : t.empty}</p>
         {/if}
       </div>
 
       <div class="composer">
+        {#if codeMode && authProblem}
+          <p class="err">{authProblem}</p>
+        {:else if codeMode && code.error}
+          <p class="err">{code.error}</p>
+        {/if}
         <div class="box">
           <textarea
             bind:this={input}
@@ -199,11 +343,17 @@
             aria-label={t.placeholder}
           ></textarea>
           {#if busyHere}
-            <button class="round" onclick={stop} aria-label={t.stop} title={t.stop}>
+            <button class="round" onclick={codeMode ? interrupt : stop} aria-label={t.stop} title={t.stop}>
               <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" class="fill" /></svg>
             </button>
           {:else}
-            <button class="round" onclick={submit} disabled={!draft.trim() || busy} aria-label={t.send} title={t.send}>
+            <button
+              class="round"
+              onclick={submit}
+              disabled={!draft.trim() || busy || (codeMode && authProblem !== '')}
+              aria-label={t.send}
+              title={t.send}
+            >
               <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
             </button>
           {/if}
@@ -214,3 +364,4 @@
 </div>
 
 {#if app.settings}<Settings />{/if}
+{#if picker}<ProjectPicker onclose={() => (picker = false)} />{/if}
