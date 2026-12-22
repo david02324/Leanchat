@@ -997,3 +997,29 @@ dialog::backdrop {
     padding: 4px 14px 24px;
   }
 }
+
+/* ---------- iOS home-screen app ---------- */
+
+/* Installed on iOS, the page is drawn under the status bar but sized as if it started below it, so
+   everything sized from the page (100%, dvh, fixed insets) stops short and leaves a strip at the
+   bottom. The plain vh unit still measures the whole screen there. */
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    html,
+    body,
+    .app {
+      height: 100vh;
+    }
+
+    body,
+    .side,
+    .app.open .scrim {
+      bottom: auto;
+    }
+
+    .side,
+    .app.open .scrim {
+      height: 100vh;
+    }
+  }
+}
