@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Project } from '../src/lib/protocol.ts'
+import { HOME_PROJECT, type Project } from '../src/lib/protocol.ts'
 
 // Everything the server keeps lives in one directory as plain JSON.
 const DIR = process.env.LEANCHAT_HOME ?? join(homedir(), '.leanchat')
@@ -34,10 +34,12 @@ export const key = config.key
 
 const projects = read<Project[]>(join(DIR, 'projects.json'), [])
 
-export const listProjects = (): Project[] => projects
+const home: Project = { id: HOME_PROJECT, path: homedir(), name: '~' }
+
+export const listProjects = (): Project[] => [home, ...projects.filter((p) => p.path !== home.path)]
 
 export function saveProjects(next: Project[]): void {
-  projects.splice(0, projects.length, ...next)
+  projects.splice(0, projects.length, ...next.filter((p) => p.id !== HOME_PROJECT))
   write(join(DIR, 'projects.json'), projects)
 }
 

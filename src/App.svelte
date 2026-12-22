@@ -5,7 +5,7 @@
   import Settings from './components/Settings.svelte'
   import { code, interrupt, newSession, openSession, removeProject, selectProject, sendCode } from './lib/code.svelte'
   import { t } from './lib/i18n'
-  import type { Usage } from './lib/protocol'
+  import { HOME_PROJECT, type Usage } from './lib/protocol'
   import { server } from './lib/server.svelte'
   import {
     app,
@@ -192,11 +192,11 @@
         <select class="model" value={settings.projectId} onchange={onProject} aria-label={t.project}>
           {#if !settings.projectId}<option value="">{t.noProjects}</option>{/if}
           {#each code.projects as p (p.id)}
-            <option value={p.id}>{p.name}</option>
+            <option value={p.id}>{p.id === HOME_PROJECT ? t.homeProject : p.name}</option>
           {/each}
           <option value="+">{t.addProject}</option>
         </select>
-        {#if settings.projectId}
+        {#if settings.projectId && settings.projectId !== HOME_PROJECT}
           <button class="icon chat-del" onclick={dropProject} aria-label={t.removeProject} title={t.removeProject}>
             <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>

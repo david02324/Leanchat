@@ -109,6 +109,9 @@ export type SessionEvent =
   | { t: 'delta'; id: string; text: string }
   | { t: 'running'; running: boolean }
 
+/** The project every server has: sessions that belong to no project run in the home folder. */
+export const HOME_PROJECT = 'home'
+
 /** One string that carries a server's address and key, so connecting is a single paste. */
 export function connectCode(url: string, key: string): string {
   return btoa(`${url} ${key}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
