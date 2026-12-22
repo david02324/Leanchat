@@ -5,7 +5,7 @@ A lean, serverless chat UI for the Claude API. Bring your own key.
 **https://leanchat.duckdns.org/**
 
 - **No server.** A static page. Your API key and chats stay in your browser, and requests go straight to the Claude API.
-- **Fast.** About 30 kB (gzip) to first paint. The Claude SDK and the markdown renderer load afterwards, in idle time.
+- **Fast.** About 39 kB (gzip) to first paint. The Claude SDK and the markdown renderer load afterwards, in idle time.
 - **Installable.** Works as a PWA on desktop and mobile, and the app shell loads offline.
 - **Simple.** Chat list, model picker, streaming replies, markdown, an optional system prompt. That is all.
 
@@ -14,7 +14,7 @@ A lean, serverless chat UI for the Claude API. Bring your own key.
 ```sh
 npm install
 npm run dev      # local dev server
-npm run check    # type-check
+npm run check    # type-check the app and the server
 npm run build    # static build in dist/
 ```
 
@@ -30,16 +30,57 @@ Pushing to `main` deploys `dist/` to GitHub Pages.
 | Markdown (marked + DOMPurify, loaded on demand) | `src/lib/markdown.svelte.ts` |
 
 The API key and settings live in `localStorage`; chats live in IndexedDB. Anyone with access to this
-browser profile can read them, so use a key with a spend limit.
+browser profile can read them, so use a key with a spend limit. Deleting a chat leaves a tombstone
+(`deletedAt`) so the deletion reaches other devices.
 
-## Planned: cross-device sync
+## LeanCode: the optional server
 
-Not built yet, but the data model is ready for it:
+The static page is the whole app for chatting with an API key. Running the server in `server/` on your own
+machine adds two things:
 
-- Each chat is one self-contained document (metadata + turns) with an `updatedAt` timestamp.
-- Deleting a chat leaves a tombstone (`deletedAt`) so the deletion can propagate.
-- All persistence goes through `src/lib/db.ts`, so a sync backend is one more module beside it.
+- **Code mode.** Pick a folder as a project and work in it with Claude Code, through the
+  [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview). Sessions belong to the server, so a
+  task keeps running when the tab closes, and any device can pick it up. Sessions started in the terminal with
+  `claude` show up too.
+  Permission prompts and Claude's questions are answered in the page, the model is picked per message (Fable,
+  Opus or Sonnet), and with a claude.ai login the sidebar shows how much of the plan's limits is used.
+- **Chat sync.** Chats are stored on the server as well and merged across devices, last write wins.
 
-The intended backend is the user's own cloud storage, with no server in between: one JSON file per
-chat, merged by last write wins. Dropbox fits best, because its PKCE flow gives a browser-only app a
-long-lived refresh token.
+```sh
+npm install
+npm run server                  # connect from https://leanchat.duckdns.org
+npm run build && npm run server -- --standalone   # or serve the web app from the server itself
+```
+
+The server prints its key and a link that connects in one click. Otherwise enter the address and key under
+Settings. It needs Node 22.18 or newer.
+
+Settings chooses how the agent signs in:
+
+- **API key.** The browser's key is sent along with each message and the agent runs on it.
+- **Claude Code login.** The agent uses the login on the server machine: run `claude` there once and sign in
+  with `/login`. Settings shows whether that login works, and Code mode says so when it does not.
+
+An `ANTHROPIC_API_KEY` in the server's own environment is ignored either way, so it cannot quietly take over
+from the login. Chat mode always calls the Claude API from the browser, so it needs API key sign-in.
+
+| Option | Default | |
+|---|---|---|
+| `--port` | `4317` | |
+| `--host` | `127.0.0.1` | Keep it on loopback and put an HTTPS proxy such as Tailscale Serve in front. |
+| `--standalone` | off | Serve `dist/` too, and refuse every other origin. |
+| `--origin` | `https://leanchat.duckdns.org` | Page allowed to connect when not standalone. Repeatable. |
+
+Reaching the server from another device needs an `https://` address: a page served over HTTPS cannot call
+plain `http://`, except on localhost.
+
+**The key is as good as a shell on that machine.** Anyone holding it can make the agent run commands there.
+It is kept in `~/.leanchat/config.json`, next to the project list and synced chats.
+
+| Concern | Where |
+|---|---|
+| HTTP API, auth, CORS, static files | `server/main.ts` |
+| Agent sessions and permission prompts | `server/agent.ts` |
+| Wire format shared with the web app | `src/lib/protocol.ts` |
+| Code mode state | `src/lib/code.svelte.ts` |
+| Chat sync | `src/lib/sync.ts` |
