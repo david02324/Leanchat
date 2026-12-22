@@ -401,7 +401,8 @@ async function readAccount(): Promise<Account> {
     })
   try {
     const info = await q.accountInfo()
-    const signedIn = Boolean(info.subscriptionType || info.email)
+    // A long-lived token (CLAUDE_CODE_OAUTH_TOKEN) signs in without the profile, so it shows only as a token source.
+    const signedIn = Boolean(info.subscriptionType || info.email || (info.tokenSource && info.tokenSource !== 'none'))
     if (!models) {
       // Claude Code lists a family's newest model first.
       const all = await q.supportedModels()

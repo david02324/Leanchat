@@ -61,6 +61,9 @@ Settings chooses how the agent signs in:
 - **Claude Code login.** The agent uses the login on the server machine: run `claude` there once and sign in
   with `/login`. Settings shows whether that login works, and Code mode says so when it does not.
 
+On a machine with no browser to sign in from, run `claude setup-token` on one that is signed in and start
+the server with the token it prints in `CLAUDE_CODE_OAUTH_TOKEN`. Plan usage is not shown with such a token.
+
 An `ANTHROPIC_API_KEY` in the server's own environment is ignored either way, so it cannot quietly take over
 from the login. Chat mode always calls the Claude API from the browser, so it needs API key sign-in.
 
