@@ -2,6 +2,7 @@ import * as db from './db'
 import { describeError, isAuthError, listModels, preload, streamReply, type ModelInfo } from './claude'
 import { loadProjects } from './code.svelte'
 import { t } from './i18n'
+import { watchKeyboard } from './keyboard'
 import { loadMarkdown } from './markdown.svelte'
 import { readConnectCode } from './protocol'
 import { connect, server } from './server.svelte'
@@ -58,6 +59,7 @@ export async function init(): Promise<void> {
   })
 
   // A reload would drop a reply that is streaming into this tab, or a message being typed.
+  watchKeyboard()
   watchUpdates(() => app.streamingId !== null || [...document.querySelectorAll('textarea')].some((el) => el.value !== ''))
 }
 

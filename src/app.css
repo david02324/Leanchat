@@ -1024,3 +1024,14 @@ dialog::backdrop {
     }
   }
 }
+
+/* While the on-screen keyboard is open (see keyboard.ts), the app occupies exactly what is visible. */
+html.kb .app {
+  height: var(--kb-height);
+  margin-top: var(--kb-top);
+}
+
+html.kb .composer {
+  /* The home indicator is under the keyboard now. */
+  padding-bottom: 8px;
+}
