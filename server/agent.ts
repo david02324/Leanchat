@@ -55,6 +55,12 @@ function envFor(cred: string): Record<string, string | undefined> {
   return env
 }
 
+/**
+ * Where the SDK has no Claude Code build for the platform (Termux on Android, say), this names one to run
+ * instead. Without it the SDK uses the build that npm installed alongside it.
+ */
+const executable = process.env.LEANCODE_CLAUDE ? { pathToClaudeCodeExecutable: process.env.LEANCODE_CLAUDE } : {}
+
 const credOf = (body: SendBody) => (body.auth === 'login' ? 'login' : (body.apiKey ?? ''))
 
 /** Set when the login was refused mid-session; an expired login still reads as signed in until it is used. */
@@ -201,6 +207,7 @@ async function start(sid: string, project: Project, fresh: boolean, body: SendBo
       options: {
         cwd: project.path,
         env: envFor(cred),
+        ...executable,
         ...(fresh ? { sessionId: sid } : { resume: sid }),
         permissionMode: mode,
         ...(model ? { model } : {}),
@@ -390,7 +397,7 @@ async function readAccount(): Promise<Account> {
       prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
         await new Promise(() => {})
       })(),
-      options: { persistSession: false, settingSources: [], env: envFor('login') },
+      options: { persistSession: false, settingSources: [], env: envFor('login'), ...executable },
     })
   try {
     const info = await q.accountInfo()

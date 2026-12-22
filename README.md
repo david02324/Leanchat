@@ -74,6 +74,10 @@ from the login. Chat mode always calls the Claude API from the browser, so it ne
 Reaching the server from another device needs an `https://` address: a page served over HTTPS cannot call
 plain `http://`, except on localhost.
 
+Where the Agent SDK ships no Claude Code build for the platform, set `LEANCODE_CLAUDE` to the path of one
+to run instead. On Termux, for example, that is the `linux-arm64` build with its loader pointed at Termux's
+glibc (`pkg install glibc-runner patchelf`), behind a wrapper that unsets `LD_PRELOAD`.
+
 **The key is as good as a shell on that machine.** Anyone holding it can make the agent run commands there.
 It is kept in `~/.leanchat/config.json`, next to the project list and synced chats.
 
