@@ -22,10 +22,13 @@ export function watchKeyboard(): void {
     full = Math.max(full, view.height)
     // A keyboard hides far more than browser chrome ever does.
     const open = full - view.height > 120
+    const opened = open && !root.classList.contains('kb')
     root.classList.toggle('kb', open)
     if (!open) return
     root.style.setProperty('--kb-height', `${view.height}px`)
     root.style.setProperty('--kb-top', `${view.offsetTop}px`)
+    // The conversation just lost half its height: keep its end, which is what a reply is about, in view.
+    if (opened) for (const el of document.querySelectorAll('.scroll')) el.scrollTop = el.scrollHeight
   }
   const schedule = () => {
     frame ||= requestAnimationFrame(fit)
