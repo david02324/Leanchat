@@ -9,6 +9,7 @@
   import { server } from './lib/server.svelte'
   import {
     app,
+    connectServer,
     init,
     newChat,
     openChat,
@@ -28,6 +29,11 @@
   let keyDraft = $state('')
   let keyError = $state('')
   let keyBusy = $state(false)
+  // First run: start with an API key, or connect to a LeanCode server that is already running.
+  let onboard = $state<'key' | 'server'>('key')
+  let serverDraft = $state('')
+  let serverKeyDraft = $state('')
+  let serverError = $state('')
   let scroller = $state<HTMLElement>()
   let input = $state<HTMLTextAreaElement>()
   let keyInput = $state<HTMLInputElement>()
@@ -100,6 +106,16 @@
     if (e.key !== 'Enter' || e.shiftKey || touch || e.isComposing || e.keyCode === 229) return
     e.preventDefault()
     submit()
+  }
+
+  async function submitServer(e: SubmitEvent) {
+    e.preventDefault()
+    if (!serverDraft.trim() || keyBusy) return
+    keyBusy = true
+    serverError = await connectServer(serverDraft, serverKeyDraft)
+    keyBusy = false
+    // Without an API key, Code mode is what the server is for.
+    if (!serverError && !settings.apiKey) setMode('code')
   }
 
   async function submitKey(e: SubmitEvent) {
@@ -285,23 +301,58 @@
       </div>
     {:else if !codeMode && !settings.apiKey}
       <div class="scroll center">
-        <form class="card" onsubmit={submitKey}>
-          <h1>{t.keyTitle}</h1>
-          <input
-            type="password"
-            bind:this={keyInput}
-            bind:value={keyDraft}
-            placeholder="sk-ant-…"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            aria-label={t.apiKey}
-          />
-          {#if keyError}<p class="err">{keyError}</p>{/if}
-          <button class="primary" disabled={!keyDraft.trim() || keyBusy}>{t.keyStart}</button>
-          <p class="muted small">{t.keyHelp}</p>
-          <a class="small" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">{t.keyGet} ↗</a>
-        </form>
+        <div class="card">
+          {#if !server.info}
+            <div class="tabs">
+              <button class:on={onboard === 'key'} aria-pressed={onboard === 'key'} onclick={() => (onboard = 'key')}>{t.authKey}</button>
+              <button class:on={onboard === 'server'} aria-pressed={onboard === 'server'} onclick={() => (onboard = 'server')}>{t.onboardServer}</button>
+            </div>
+          {/if}
+          {#if onboard === 'key' || server.info}
+            <form class="card" onsubmit={submitKey}>
+              <h1>{t.keyTitle}</h1>
+              <input
+                type="password"
+                bind:this={keyInput}
+                bind:value={keyDraft}
+                placeholder="sk-ant-…"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label={t.apiKey}
+              />
+              {#if keyError}<p class="err">{keyError}</p>{/if}
+              <button class="primary" disabled={!keyDraft.trim() || keyBusy}>{t.keyStart}</button>
+              <p class="muted small">{t.keyHelp}</p>
+              <a class="small" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">{t.keyGet} ↗</a>
+            </form>
+          {:else}
+            <form class="card" onsubmit={submitServer}>
+              <h1>{t.onboardServerTitle}</h1>
+              <input
+                bind:value={serverDraft}
+                placeholder="https://…"
+                inputmode="url"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label={t.serverUrl}
+              />
+              <input
+                type="password"
+                bind:value={serverKeyDraft}
+                placeholder={t.serverKey}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label={t.serverKey}
+              />
+              {#if serverError}<p class="err">{serverError}</p>{/if}
+              <button class="primary" disabled={!serverDraft.trim() || !serverKeyDraft.trim() || keyBusy}>{t.connect}</button>
+              <p class="muted small">{t.onboardServerHelp}</p>
+            </form>
+          {/if}
+        </div>
       </div>
     {:else}
       <div class="scroll" class:center={empty} bind:this={scroller} onscroll={onScroll}>

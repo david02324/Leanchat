@@ -813,7 +813,8 @@ dialog::backdrop {
   font-weight: 600;
 }
 
-.field .tabs {
+.field .tabs,
+.card .tabs {
   margin: 0;
 }
 
