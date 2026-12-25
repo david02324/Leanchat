@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { HOME_PROJECT, type Project } from '../src/lib/protocol.ts'
 
 // Everything the server keeps lives in one directory as plain JSON.
-const DIR = process.env.LEANCHAT_HOME ?? join(homedir(), '.leanchat')
+export const DIR = process.env.LEANCHAT_HOME ?? join(homedir(), '.leanchat')
 const CHATS = join(DIR, 'chats')
 mkdirSync(CHATS, { recursive: true, mode: 0o700 })
 

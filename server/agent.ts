@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   getSessionMessages,
   listSessions,
@@ -8,7 +10,8 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
-import type { Account, CodeModel, Item, PermissionMode, Project, SendBody, SessionEvent, SessionInfo, Usage } from '../src/lib/protocol.ts'
+import type { Account, ChatBody, ChatEvent, CodeModel, Item, PermissionMode, Project, SendBody, SessionEvent, SessionInfo, Usage } from '../src/lib/protocol.ts'
+import * as store from './store.ts'
 
 type TextItem = Extract<Item, { kind: 'text' }>
 type ToolItem = Extract<Item, { kind: 'tool' }>
@@ -473,4 +476,66 @@ export async function sessions(project: Project): Promise<SessionInfo[]> {
     out.push({ id, title: first?.text.slice(0, 80) ?? '', updatedAt: Date.now(), running: run.running })
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+const CHAT_DIR = join(store.DIR, 'chat')
+const CHAT_SYSTEM = 'You are Claude, having a conversation in a chat app. You have no tools here.'
+
+/**
+ * The agent only takes a prompt, not a history, so earlier turns travel inside it. Tags keep them apart
+ * from what the person is asking now.
+ */
+function chatPrompt(messages: ChatBody['messages']): string {
+  const last = messages.at(-1)!
+  if (messages.length === 1) return last.text
+  const earlier = messages.slice(0, -1).map((m) => `<${m.role}>\n${m.text}\n</${m.role}>`)
+  return `<conversation_so_far>\n${earlier.join('\n')}\n</conversation_so_far>\n\n${last.text}`
+}
+
+/**
+ * Answers one Chat mode turn with the Claude Code login: a single model call with no tools, no project
+ * settings and nothing saved on this machine, since the web app keeps the conversation.
+ */
+export async function chat(body: ChatBody, emit: (event: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+  mkdirSync(CHAT_DIR, { recursive: true })
+  const abortController = new AbortController()
+  signal.addEventListener('abort', () => abortController.abort())
+  const system = [body.system?.trim() || CHAT_SYSTEM]
+  if (body.messages.length > 1) system.push('Earlier turns of this conversation are inside <conversation_so_far>. Reply to the message after it.')
+  let failed = false
+  try {
+    const q = query({
+      prompt: chatPrompt(body.messages),
+      options: {
+        cwd: CHAT_DIR,
+        tools: [],
+        strictMcpConfig: true,
+        settingSources: [],
+        persistSession: false,
+        systemPrompt: system.join('\n\n'),
+        maxTurns: 1,
+        includePartialMessages: true,
+        // The account's claude.ai connectors would otherwise come along as tools.
+        env: { ...envFor('login'), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
+        abortController,
+        ...(body.model ? { model: body.model } : {}),
+        ...executable,
+      },
+    })
+    for await (const m of q) {
+      if (m.type === 'stream_event') {
+        if (m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') emit({ t: 'delta', text: m.event.delta.text })
+      } else if (m.type === 'assistant' && m.error === 'authentication_failed') {
+        failed = true
+        markLogin(true)
+        emit({ t: 'error', code: 'auth', text: resultText(blocksOf(m.message)) })
+      } else if (m.type === 'result' && !failed) {
+        if (m.subtype !== 'success') emit({ t: 'error', text: m.errors.join('\n') || m.subtype })
+        else if (m.is_error) emit({ t: 'error', text: m.result })
+        else emit({ t: 'done' })
+      }
+    }
+  } catch (e) {
+    if (!signal.aborted) emit({ t: 'error', text: e instanceof Error ? e.message : String(e) })
+  }
 }

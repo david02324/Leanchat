@@ -4,8 +4,8 @@ import { loadProjects } from './code.svelte'
 import { t } from './i18n'
 import { watchKeyboard } from './keyboard'
 import { loadMarkdown } from './markdown.svelte'
-import { readConnectCode } from './protocol'
-import { connect, server } from './server.svelte'
+import { readConnectCode, type ChatBody, type ChatEvent } from './protocol'
+import { connect, server, stream } from './server.svelte'
 import { read, saveSettings, settings, write } from './settings.svelte'
 import { pushChat, syncChats } from './sync'
 import type { ChatMeta, Turn } from './types'
@@ -35,6 +35,29 @@ let live: { id: string; turns: Turn[] } | null = null
 let abort: AbortController | null = null
 
 const uid = () => crypto.randomUUID()
+
+/** How Chat mode reaches Claude right now: the API key in this browser, or the Claude Code login on the server. */
+export const chatVia = (): 'key' | 'login' | null =>
+  settings.auth === 'login' ? (server.info ? 'login' : null) : settings.apiKey ? 'key' : null
+
+const textOf = (content: Turn['msg']['content']): string =>
+  typeof content === 'string' ? content : content.map((block) => (block.type === 'text' ? block.text : '')).join('')
+
+/** A reply through the server carries text only, and fails by throwing what the server said. */
+async function streamLoginReply(body: ChatBody, onText: (delta: string) => void, signal: AbortSignal): Promise<void> {
+  let ended = false
+  await stream<ChatEvent>(
+    '/chat',
+    (event) => {
+      if (event.t === 'delta') return onText(event.text)
+      ended = true
+      if (event.t === 'error') throw new Error(event.code === 'auth' ? `${t.loginOff} ${t.loginGuide}` : event.text)
+    },
+    signal,
+    { method: 'POST', body },
+  )
+  if (!ended) throw new Error(t.errServer)
+}
 
 export async function init(): Promise<void> {
   app.chats = await db.listChats()
@@ -173,7 +196,7 @@ export function stop(): void {
 
 export async function send(text: string): Promise<void> {
   text = text.trim()
-  if (!text || app.streamingId || !settings.apiKey) return
+  if (!text || app.streamingId || !chatVia()) return
   if (!app.currentId) {
     const now = Date.now()
     const id = uid()
@@ -186,7 +209,7 @@ export async function send(text: string): Promise<void> {
 
 /** Drops the last reply and asks again. Also the way out of a failed or stopped reply. */
 export async function regenerate(): Promise<void> {
-  if (app.streamingId || !app.currentId || !settings.apiKey) return
+  if (app.streamingId || !app.currentId || !chatVia()) return
   while (app.turns.at(-1)?.msg.role === 'assistant') app.turns.pop()
   if (app.turns.length) await reply(app.currentId)
 }
@@ -205,7 +228,8 @@ async function reply(chatId: string): Promise<void> {
   if (!meta) return
 
   const messages = turns.filter(sendable).map((turn) => $state.snapshot(turn.msg))
-  const model = settings.model
+  const via = chatVia()
+  const model = via === 'login' ? settings.codeModel : settings.model
   turns.push({ id: uid(), msg: { role: 'assistant', content: '' }, model })
   const turn = turns[turns.length - 1]!
 
@@ -224,7 +248,24 @@ async function reply(chatId: string): Promise<void> {
     turn.msg.content = text
   }
 
+  const onText = (delta: string) => {
+    text += delta
+    frame ||= requestAnimationFrame(flush)
+  }
+
   try {
+    if (via === 'login') {
+      const body: ChatBody = {
+        messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', text: textOf(m.content) })),
+        system: settings.system.trim(),
+        model,
+      }
+      await streamLoginReply(body, onText, controller.signal)
+      cancelAnimationFrame(frame)
+      turn.msg.content = text
+      turn.stopReason = 'end_turn'
+      return
+    }
     const message = await streamReply({
       apiKey: settings.apiKey,
       model,
@@ -232,10 +273,7 @@ async function reply(chatId: string): Promise<void> {
       system: settings.system.trim(),
       messages,
       signal: controller.signal,
-      onText: (delta) => {
-        text += delta
-        frame ||= requestAnimationFrame(flush)
-      },
+      onText,
     })
     cancelAnimationFrame(frame)
     // Keep the full content blocks (not just the text) so later turns replay them unchanged.
@@ -245,7 +283,7 @@ async function reply(chatId: string): Promise<void> {
     cancelAnimationFrame(frame)
     turn.msg.content = text
     if (controller.signal.aborted) turn.stopReason = 'aborted'
-    else turn.error = await describeError(e)
+    else turn.error = via === 'login' ? (e instanceof Error ? e.message : String(e)) : await describeError(e)
   } finally {
     app.streamingId = null
     live = null

@@ -87,7 +87,7 @@ const en = {
   loginNeedsServer: 'A Claude Code login lives on a LeanCode server. Connect one below.',
   loginChecking: 'Checking…',
   recheck: 'Check again',
-  chatNeedsKey: 'Chat mode calls the Claude API directly, so it needs an API key. Switch the sign-in to API key in Settings, or use Code mode.',
+  chatNeedsKey: 'Chatting with a Claude Code login goes through a LeanCode server. Connect one in Settings, or switch the sign-in to API key.',
   codeNeedsKey: 'Enter an API key in Settings, or switch the sign-in to Claude Code login.',
 }
 
@@ -180,7 +180,7 @@ const ko: typeof en = {
   loginNeedsServer: 'Claude Code 로그인은 LeanCode 서버에 있습니다. 아래에서 서버를 연결하세요.',
   loginChecking: '확인 중…',
   recheck: '다시 확인',
-  chatNeedsKey: 'Chat 모드는 Claude API를 직접 호출해서 API 키가 필요합니다. 설정에서 인증 방식을 API 키로 바꾸거나 Code 모드를 쓰세요.',
+  chatNeedsKey: 'Claude Code 로그인으로 대화하려면 LeanCode 서버가 필요합니다. 설정에서 서버를 연결하거나 인증 방식을 API 키로 바꾸세요.',
   codeNeedsKey: '설정에서 API 키를 입력하거나 인증 방식을 Claude Code 로그인으로 바꾸세요.',
 }
 

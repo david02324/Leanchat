@@ -110,6 +110,16 @@ export type SessionEvent =
   | { t: 'delta'; id: string; text: string }
   | { t: 'running'; running: boolean }
 
+/** A Chat mode conversation answered through the server's Claude Code login: plain text in, plain text out. */
+export interface ChatBody {
+  messages: { role: 'user' | 'assistant'; text: string }[]
+  system?: string
+  /** A CodeModel id, or empty for the account's default. */
+  model?: string
+}
+
+export type ChatEvent = { t: 'delta'; text: string } | { t: 'done' } | { t: 'error'; text: string; code?: 'auth' }
+
 /** The project every server has: sessions that belong to no project run in the home folder. */
 export const HOME_PROJECT = 'home'
 

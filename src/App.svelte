@@ -41,9 +41,11 @@
 
   // Code mode exists only while a server is connected; without one this is the plain chat app.
   const codeMode = $derived(server.info !== null && settings.mode === 'code')
+  // Chat mode answered by the server's Claude Code login instead of an API key in this browser.
+  const loginChat = $derived(!codeMode && settings.auth === 'login' && server.info !== null)
   const busy = $derived(codeMode ? code.running : app.streamingId !== null)
   const busyHere = $derived(codeMode ? code.running : busy && app.streamingId === app.currentId)
-  // Why Code mode cannot run right now, if the sign-in is the reason.
+  // Why the server cannot run Claude right now, if the sign-in is the reason.
   const authProblem = $derived(
     settings.auth === 'apiKey'
       ? settings.apiKey
@@ -93,7 +95,7 @@
   }
 
   function submit() {
-    if (!draft.trim() || busy || (codeMode && authProblem)) return
+    if (!draft.trim() || busy || ((codeMode || loginChat) && authProblem)) return
     const text = draft
     draft = ''
     stick = true
@@ -259,6 +261,8 @@
           <option value="auto">{t.permAuto}</option>
           <option value="plan">{t.permPlan}</option>
         </select>
+      {/if}
+      {#if codeMode || loginChat}
         <select class="model" bind:value={settings.codeModel} onchange={saveSettings} aria-label={t.model}>
           <option value="">{t.modelDefault}</option>
           {#each code.account?.models ?? [] as m (m.id)}
@@ -292,14 +296,14 @@
           <button class="primary" onclick={() => (picker = true)}>{t.addProject}</button>
         </div>
       </div>
-    {:else if !codeMode && settings.auth === 'login'}
+    {:else if !codeMode && settings.auth === 'login' && !server.info}
       <div class="scroll center">
         <div class="card">
           <p class="muted">{t.chatNeedsKey}</p>
           <button class="primary" onclick={() => (app.settings = true)}>{t.settings}</button>
         </div>
       </div>
-    {:else if !codeMode && !settings.apiKey}
+    {:else if !codeMode && !loginChat && !settings.apiKey}
       <div class="scroll center">
         <div class="card">
           {#if !server.info}
@@ -370,7 +374,7 @@
       </div>
 
       <div class="composer">
-        {#if codeMode && authProblem}
+        {#if (codeMode || loginChat) && authProblem}
           <p class="err">{authProblem}</p>
         {:else if codeMode && code.error}
           <p class="err">{code.error}</p>
@@ -392,7 +396,7 @@
             <button
               class="round"
               onclick={submit}
-              disabled={!draft.trim() || busy || (codeMode && authProblem !== '')}
+              disabled={!draft.trim() || busy || ((codeMode || loginChat) && authProblem !== '')}
               aria-label={t.send}
               title={t.send}
             >

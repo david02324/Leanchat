@@ -42,8 +42,8 @@ export async function api<T>(path: string, init?: Init): Promise<T> {
 }
 
 /** Reads a server-sent event stream with fetch, since EventSource cannot send the key. Resolves when it ends. */
-export async function stream<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal): Promise<void> {
-  const res = await request(settings.serverUrl, settings.serverKey, path, { signal })
+export async function stream<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal, init: Init = {}): Promise<void> {
+  const res = await request(settings.serverUrl, settings.serverKey, path, { ...init, signal })
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   for (;;) {

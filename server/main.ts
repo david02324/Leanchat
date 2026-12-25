@@ -5,7 +5,7 @@ import { createServer as createTlsServer } from 'node:https'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { API_VERSION, connectCode, type DirList, type PermissionMode, type Project, type SendBody, type ServerInfo } from '../src/lib/protocol.ts'
+import { API_VERSION, connectCode, type ChatBody, type DirList, type PermissionMode, type Project, type SendBody, type ServerInfo } from '../src/lib/protocol.ts'
 import * as agent from './agent.ts'
 import * as store from './store.ts'
 
@@ -118,6 +118,23 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   }
   if (path === '/fs' && method === 'GET') return listDir(url.searchParams.get('path'))
   if (path === '/account' && method === 'GET') return agent.account(url.searchParams.has('fresh'))
+  if (path === '/chat' && method === 'POST') {
+    const b = await body<ChatBody>(req)
+    const ok =
+      Array.isArray(b?.messages) &&
+      b.messages.length > 0 &&
+      b.messages.every((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.text === 'string') &&
+      b.messages.at(-1)!.role === 'user'
+    if (!ok || (b.system !== undefined && typeof b.system !== 'string') || (b.model !== undefined && typeof b.model !== 'string')) {
+      throw new HttpError(400, 'Invalid chat request')
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' })
+    const gone = new AbortController()
+    res.on('close', () => gone.abort())
+    await agent.chat(b, (event) => res.write(`data: ${JSON.stringify(event)}\n\n`), gone.signal)
+    res.end()
+    return
+  }
 
   if (path === '/projects' && method === 'GET') return store.listProjects()
   if (path === '/projects' && method === 'POST') {
