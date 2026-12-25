@@ -65,8 +65,8 @@ On a machine with no browser to sign in from, run `claude setup-token` on one th
 the server with the token it prints in `CLAUDE_CODE_OAUTH_TOKEN`. Plan usage is not shown with such a token.
 
 An `ANTHROPIC_API_KEY` in the server's own environment is ignored either way, so it cannot quietly take over
-from the login. With the login, Chat mode goes through the server too: each turn is one model call with no tools,
-and nothing of it is kept on the server. With an API key, Chat mode calls the Claude API from the browser.
+from the login. With the login, Chat mode goes through the server too: the model can search the web and read pages but has
+no other tools there, and nothing of the chat is kept on the server. With an API key, Chat mode calls the Claude API from the browser.
 
 | Option | Default | |
 |---|---|---|

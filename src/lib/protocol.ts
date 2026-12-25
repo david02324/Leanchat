@@ -110,7 +110,10 @@ export type SessionEvent =
   | { t: 'delta'; id: string; text: string }
   | { t: 'running'; running: boolean }
 
-/** A Chat mode conversation answered through the server's Claude Code login: plain text in, plain text out. */
+/**
+ * A Chat mode conversation answered through the server's Claude Code login: plain text in, plain text out.
+ * The model can search the web and read pages along the way; `tool` says which, while it does.
+ */
 export interface ChatBody {
   messages: { role: 'user' | 'assistant'; text: string }[]
   system?: string
@@ -118,7 +121,11 @@ export interface ChatBody {
   model?: string
 }
 
-export type ChatEvent = { t: 'delta'; text: string } | { t: 'done' } | { t: 'error'; text: string; code?: 'auth' }
+export type ChatEvent =
+  | { t: 'delta'; text: string }
+  | { t: 'tool'; name: 'WebSearch' | 'WebFetch'; detail: string }
+  | { t: 'done' }
+  | { t: 'error'; text: string; code?: 'auth' }
 
 /** The project every server has: sessions that belong to no project run in the home folder. */
 export const HOME_PROJECT = 'home'

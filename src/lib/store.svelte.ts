@@ -44,12 +44,18 @@ const textOf = (content: Turn['msg']['content']): string =>
   typeof content === 'string' ? content : content.map((block) => (block.type === 'text' ? block.text : '')).join('')
 
 /** A reply through the server carries text only, and fails by throwing what the server said. */
-async function streamLoginReply(body: ChatBody, onText: (delta: string) => void, signal: AbortSignal): Promise<void> {
+async function streamLoginReply(
+  body: ChatBody,
+  onText: (delta: string) => void,
+  onStatus: (status: string) => void,
+  signal: AbortSignal,
+): Promise<void> {
   let ended = false
   await stream<ChatEvent>(
     '/chat',
     (event) => {
       if (event.t === 'delta') return onText(event.text)
+      if (event.t === 'tool') return onStatus(`${event.name === 'WebSearch' ? t.searching : t.reading} ${event.detail}`)
       ended = true
       if (event.t === 'error') throw new Error(event.code === 'auth' ? `${t.loginOff} ${t.loginGuide}` : event.text)
     },
@@ -249,6 +255,7 @@ async function reply(chatId: string): Promise<void> {
   }
 
   const onText = (delta: string) => {
+    turn.status = undefined
     text += delta
     frame ||= requestAnimationFrame(flush)
   }
@@ -260,7 +267,7 @@ async function reply(chatId: string): Promise<void> {
         system: settings.system.trim(),
         model,
       }
-      await streamLoginReply(body, onText, controller.signal)
+      await streamLoginReply(body, onText, (status) => (turn.status = status), controller.signal)
       cancelAnimationFrame(frame)
       turn.msg.content = text
       turn.stopReason = 'end_turn'
@@ -285,6 +292,7 @@ async function reply(chatId: string): Promise<void> {
     if (controller.signal.aborted) turn.stopReason = 'aborted'
     else turn.error = via === 'login' ? (e instanceof Error ? e.message : String(e)) : await describeError(e)
   } finally {
+    delete turn.status
     app.streamingId = null
     live = null
     abort = null

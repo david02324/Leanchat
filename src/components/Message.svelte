@@ -62,6 +62,7 @@
     {#if live && !text}
       <div class="dots" aria-label="…"><i></i><i></i><i></i></div>
     {/if}
+    {#if live && turn.status}<p class="muted small status">{turn.status}</p>{/if}
     {#if turn.error}<p class="err">{turn.error}</p>{/if}
     {#if notice}<p class="muted small">{notice}</p>{/if}
     {#if !live}

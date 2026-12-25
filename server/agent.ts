@@ -479,7 +479,8 @@ export async function sessions(project: Project): Promise<SessionInfo[]> {
 }
 
 const CHAT_DIR = join(store.DIR, 'chat')
-const CHAT_SYSTEM = 'You are Claude, having a conversation in a chat app. You have no tools here.'
+const CHAT_TOOLS = ['WebSearch', 'WebFetch']
+const CHAT_SYSTEM = 'You are Claude, having a conversation in a chat app. You can search the web and read pages; you have no other tools here.'
 
 /**
  * The agent only takes a prompt, not a history, so earlier turns travel inside it. Tags keep them apart
@@ -493,8 +494,9 @@ function chatPrompt(messages: ChatBody['messages']): string {
 }
 
 /**
- * Answers one Chat mode turn with the Claude Code login: a single model call with no tools, no project
- * settings and nothing saved on this machine, since the web app keeps the conversation.
+ * Answers one Chat mode turn with the Claude Code login. The model gets web search and page reading and
+ * nothing else: no files, no shell, no project settings. Nothing is saved on this machine, since the web
+ * app keeps the conversation.
  */
 export async function chat(body: ChatBody, emit: (event: ChatEvent) => void, signal: AbortSignal): Promise<void> {
   mkdirSync(CHAT_DIR, { recursive: true })
@@ -503,17 +505,21 @@ export async function chat(body: ChatBody, emit: (event: ChatEvent) => void, sig
   const system = [body.system?.trim() || CHAT_SYSTEM]
   if (body.messages.length > 1) system.push('Earlier turns of this conversation are inside <conversation_so_far>. Reply to the message after it.')
   let failed = false
+  let wrote = false
   try {
     const q = query({
       prompt: chatPrompt(body.messages),
       options: {
         cwd: CHAT_DIR,
-        tools: [],
+        tools: CHAT_TOOLS,
+        allowedTools: CHAT_TOOLS,
+        // Anything that is not on that list is refused instead of asked about: nobody is there to answer.
+        permissionMode: 'dontAsk',
         strictMcpConfig: true,
         settingSources: [],
         persistSession: false,
         systemPrompt: system.join('\n\n'),
-        maxTurns: 1,
+        maxTurns: 12,
         includePartialMessages: true,
         // The account's claude.ai connectors would otherwise come along as tools.
         env: { ...envFor('login'), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
@@ -524,7 +530,20 @@ export async function chat(body: ChatBody, emit: (event: ChatEvent) => void, sig
     })
     for await (const m of q) {
       if (m.type === 'stream_event') {
-        if (m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') emit({ t: 'delta', text: m.event.delta.text })
+        const e = m.event
+        if (e.type === 'content_block_start' && e.content_block.type === 'text' && wrote) {
+          // What it said before a search and what it says after are separate paragraphs.
+          emit({ t: 'delta', text: '\n\n' })
+        } else if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
+          wrote = true
+          emit({ t: 'delta', text: e.delta.text })
+        }
+      } else if (m.type === 'assistant' && !m.error) {
+        for (const b of blocksOf(m.message)) {
+          if (b.type !== 'tool_use' || (b.name !== 'WebSearch' && b.name !== 'WebFetch')) continue
+          const input = b.input as { query?: string; url?: string }
+          emit({ t: 'tool', name: b.name, detail: String(input.query ?? input.url ?? '') })
+        }
       } else if (m.type === 'assistant' && m.error === 'authentication_failed') {
         failed = true
         markLogin(true)

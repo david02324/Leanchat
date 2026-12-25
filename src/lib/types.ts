@@ -8,6 +8,8 @@ export interface Turn {
   model?: string
   stopReason?: Anthropic.StopReason | 'aborted' | null
   error?: string
+  /** What a reply in progress is doing besides writing, such as a web search. Gone once it ends. */
+  status?: string
 }
 
 /**

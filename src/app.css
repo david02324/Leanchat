@@ -1035,3 +1035,9 @@ html.kb .composer {
   /* The home indicator is under the keyboard now. */
   padding-bottom: 8px;
 }
+
+.msg .status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
