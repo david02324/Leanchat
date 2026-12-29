@@ -7,7 +7,7 @@ A lean, serverless chat UI for the Claude API. Bring your own key.
 - **No server.** A static page. Your API key and chats stay in your browser, and requests go straight to the Claude API.
 - **Fast.** About 39 kB (gzip) to first paint. The Claude SDK and the markdown renderer load afterwards, in idle time.
 - **Installable.** Works as a PWA on desktop and mobile, and the app shell loads offline.
-- **Simple.** Chat list, model picker, streaming replies, markdown, an optional system prompt. That is all.
+- **Simple.** Chat list, model picker, streaming replies, markdown, image attachments (pasted or picked), an optional system prompt. That is all.
 
 ## Develop
 
@@ -28,6 +28,7 @@ Pushing to `main` deploys `dist/` to GitHub Pages.
 | Chat state and the streaming loop | `src/lib/store.svelte.ts` |
 | Persistence (IndexedDB) | `src/lib/db.ts` |
 | Markdown (marked + DOMPurify, loaded on demand) | `src/lib/markdown.svelte.ts` |
+| Image attachments (shrunk in the browser to what the API uses) | `src/lib/image.ts` |
 
 The API key and settings live in `localStorage`; chats live in IndexedDB. Anyone with access to this
 browser profile can read them, so use a key with a spend limit. Deleting a chat leaves a tombstone

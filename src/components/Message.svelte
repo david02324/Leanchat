@@ -1,7 +1,8 @@
 <script lang="ts">
   import { t } from '../lib/i18n'
   import { md, renderMd } from '../lib/markdown.svelte'
-  import { textOf, type Turn } from '../lib/types'
+  import { imageUrl } from '../lib/image'
+  import { imagesOf, textOf, type Turn } from '../lib/types'
 
   let {
     turn,
@@ -12,6 +13,7 @@
 
   const isUser = $derived(turn.msg.role === 'user')
   const text = $derived(textOf(turn.msg.content))
+  const images = $derived(isUser ? imagesOf(turn.msg.content) : [])
   const html = $derived(!isUser && md.ready ? renderMd(text) : null)
   const notice = $derived(
     turn.stopReason === 'max_tokens'
@@ -52,7 +54,12 @@
 
 <article class="msg" class:user={isUser}>
   {#if isUser}
-    <div class="bubble">{text}</div>
+    {#if images.length}
+      <div class="pics">
+        {#each images as image, i (i)}<img src={imageUrl(image)} alt={t.image} />{/each}
+      </div>
+    {/if}
+    {#if text}<div class="bubble">{text}</div>{/if}
   {:else}
     {#if html !== null}
       <div class="md" role="presentation" onclick={onMdClick}>{@html html}</div>

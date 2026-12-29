@@ -5,6 +5,7 @@
   import { t } from '../lib/i18n'
   import type { Item, Question } from '../lib/protocol'
   import { settings } from '../lib/settings.svelte'
+  import { contentOf } from '../lib/types'
 
   let { item }: { item: Item } = $props()
 
@@ -30,7 +31,7 @@
 </script>
 
 {#if item.kind === 'user'}
-  <Message turn={{ id: item.id, msg: { role: 'user', content: item.text } }} onretry={noop} />
+  <Message turn={{ id: item.id, msg: { role: 'user', content: contentOf(item.text, item.images) } }} onretry={noop} />
 {:else if item.kind === 'text'}
   {#if item.text || item.streaming}
     <Message turn={{ id: item.id, msg: { role: 'assistant', content: item.text } }} live={item.streaming} onretry={noop} />

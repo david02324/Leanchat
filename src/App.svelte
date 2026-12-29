@@ -5,7 +5,8 @@
   import Settings from './components/Settings.svelte'
   import { code, interrupt, newSession, openSession, removeProject, selectProject, sendCode } from './lib/code.svelte'
   import { t } from './lib/i18n'
-  import { HOME_PROJECT, type Usage } from './lib/protocol'
+  import { imageUrl, readImage } from './lib/image'
+  import { HOME_PROJECT, type Image, type Usage } from './lib/protocol'
   import { server } from './lib/server.svelte'
   import {
     app,
@@ -26,6 +27,8 @@
   const touch = matchMedia('(pointer: coarse)').matches
 
   let draft = $state('')
+  let images = $state<Image[]>([])
+  let fileInput = $state<HTMLInputElement>()
   let keyDraft = $state('')
   let keyError = $state('')
   let keyBusy = $state(false)
@@ -95,11 +98,34 @@
   }
 
   function submit() {
-    if (!draft.trim() || busy || ((codeMode || loginChat) && authProblem)) return
+    if ((!draft.trim() && !images.length) || busy || ((codeMode || loginChat) && authProblem)) return
     const text = draft
+    const pics = $state.snapshot(images)
     draft = ''
+    images = []
     stick = true
-    void (codeMode ? sendCode(text) : send(text))
+    void (codeMode ? sendCode(text, pics) : send(text, pics))
+  }
+
+  async function attach(files: Iterable<File>) {
+    for (const file of files) {
+      const image = await readImage(file)
+      if (image) images.push(image)
+    }
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    const data = e.clipboardData
+    const files = [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
+    // Cells copied from a spreadsheet arrive as text with a picture of them alongside; the text is what was meant.
+    if (!files.length || data?.types.includes('text/plain')) return
+    e.preventDefault()
+    void attach(files)
+  }
+
+  function onFiles(e: Event & { currentTarget: HTMLInputElement }) {
+    void attach([...(e.currentTarget.files ?? [])])
+    e.currentTarget.value = ''
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -380,14 +406,33 @@
           <p class="err">{code.error}</p>
         {/if}
         <div class="box">
-          <textarea
-            bind:this={input}
-            bind:value={draft}
-            onkeydown={onKeydown}
-            rows="1"
-            placeholder={t.placeholder}
-            aria-label={t.placeholder}
-          ></textarea>
+          <input type="file" accept="image/*" multiple hidden bind:this={fileInput} onchange={onFiles} />
+          <button class="icon attach" onclick={() => fileInput?.click()} aria-label={t.attach} title={t.attach}>
+            <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2" /><circle cx="9" cy="10" r="1.5" /><path d="M20 15l-4.5-4.5L7 19" /></svg>
+          </button>
+          <div class="entry">
+            {#if images.length}
+              <div class="thumbs">
+                {#each images as image, i (image)}
+                  <div class="thumb">
+                    <img src={imageUrl(image)} alt={t.image} />
+                    <button onclick={() => images.splice(i, 1)} aria-label={t.removeImage} title={t.removeImage}>
+                      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                    </button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            <textarea
+              bind:this={input}
+              bind:value={draft}
+              onkeydown={onKeydown}
+              onpaste={onPaste}
+              rows="1"
+              placeholder={t.placeholder}
+              aria-label={t.placeholder}
+            ></textarea>
+          </div>
           {#if busyHere}
             <button class="round" onclick={codeMode ? interrupt : stop} aria-label={t.stop} title={t.stop}>
               <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" class="fill" /></svg>
@@ -396,7 +441,7 @@
             <button
               class="round"
               onclick={submit}
-              disabled={!draft.trim() || busy || ((codeMode || loginChat) && authProblem !== '')}
+              disabled={(!draft.trim() && !images.length) || busy || ((codeMode || loginChat) && authProblem !== '')}
               aria-label={t.send}
               title={t.send}
             >

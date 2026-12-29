@@ -5,7 +5,7 @@ import { createServer as createTlsServer } from 'node:https'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { API_VERSION, connectCode, type ChatBody, type DirList, type PermissionMode, type Project, type SendBody, type ServerInfo } from '../src/lib/protocol.ts'
+import { API_VERSION, connectCode, IMAGE_TYPES, type ChatBody, type Image, type DirList, type PermissionMode, type Project, type SendBody, type ServerInfo } from '../src/lib/protocol.ts'
 import * as agent from './agent.ts'
 import * as store from './store.ts'
 
@@ -88,14 +88,23 @@ function project(id: string): Project {
 
 const MODES: PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan']
 
-function message(input: { text?: unknown; mode?: unknown; model?: unknown; auth?: unknown; apiKey?: unknown }): SendBody {
+function images(input: unknown): Image[] {
+  if (input === undefined) return []
+  const ok = Array.isArray(input) && input.every((image) => IMAGE_TYPES.includes(image?.type) && typeof image.data === 'string')
+  if (!ok) throw new HttpError(400, 'Invalid image')
+  return input.map((image: Image) => ({ type: image.type, data: image.data }))
+}
+
+function message(input: { text?: unknown; images?: unknown; mode?: unknown; model?: unknown; auth?: unknown; apiKey?: unknown }): SendBody {
   const text = typeof input.text === 'string' ? input.text.trim() : ''
-  if (!text) throw new HttpError(400, 'Empty message')
+  const pics = images(input.images)
+  if (!text && !pics.length) throw new HttpError(400, 'Empty message')
   const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
   if (input.auth !== 'login' && !apiKey) throw new HttpError(400, 'API key mode needs an API key')
   return {
     ...(input.auth === 'login' ? { auth: 'login' } : { auth: 'apiKey', apiKey }),
     text,
+    images: pics,
     mode: MODES.find((mode) => mode === input.mode) ?? 'default',
     model: typeof input.model === 'string' && /^[\w.[\]-]{0,64}$/.test(input.model) ? input.model : '',
   }
@@ -125,6 +134,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
       b.messages.length > 0 &&
       b.messages.every((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.text === 'string') &&
       b.messages.at(-1)!.role === 'user'
+    if (ok) for (const m of b.messages) m.images = images(m.images)
     if (!ok || (b.system !== undefined && typeof b.system !== 'string') || (b.model !== undefined && typeof b.model !== 'string')) {
       throw new HttpError(400, 'Invalid chat request')
     }

@@ -4,11 +4,11 @@ import { loadProjects } from './code.svelte'
 import { t } from './i18n'
 import { watchKeyboard } from './keyboard'
 import { loadMarkdown } from './markdown.svelte'
-import { readConnectCode, type ChatBody, type ChatEvent } from './protocol'
+import { readConnectCode, type ChatBody, type ChatEvent, type Image } from './protocol'
 import { connect, server, stream } from './server.svelte'
 import { read, saveSettings, settings, write } from './settings.svelte'
 import { pushChat, syncChats } from './sync'
-import type { ChatMeta, Turn } from './types'
+import { contentOf, imagesOf, textOf, type ChatMeta, type Turn } from './types'
 import { watchUpdates } from './update'
 
 const LS_MODELS = 'leanchat:models'
@@ -39,9 +39,6 @@ const uid = () => crypto.randomUUID()
 /** How Chat mode reaches Claude right now: the API key in this browser, or the Claude Code login on the server. */
 export const chatVia = (): 'key' | 'login' | null =>
   settings.auth === 'login' ? (server.info ? 'login' : null) : settings.apiKey ? 'key' : null
-
-const textOf = (content: Turn['msg']['content']): string =>
-  typeof content === 'string' ? content : content.map((block) => (block.type === 'text' ? block.text : '')).join('')
 
 /** A reply through the server carries text only, and fails by throwing what the server said. */
 async function streamLoginReply(
@@ -200,16 +197,16 @@ export function stop(): void {
   abort?.abort()
 }
 
-export async function send(text: string): Promise<void> {
+export async function send(text: string, images: Image[] = []): Promise<void> {
   text = text.trim()
-  if (!text || app.streamingId || !chatVia()) return
+  if ((!text && !images.length) || app.streamingId || !chatVia()) return
   if (!app.currentId) {
     const now = Date.now()
     const id = uid()
-    app.chats.unshift({ id, title: text.replace(/\s+/g, ' ').slice(0, 60), createdAt: now, updatedAt: now })
+    app.chats.unshift({ id, title: text.replace(/\s+/g, ' ').slice(0, 60) || t.image, createdAt: now, updatedAt: now })
     app.currentId = id
   }
-  app.turns.push({ id: uid(), msg: { role: 'user', content: text } })
+  app.turns.push({ id: uid(), msg: { role: 'user', content: contentOf(text, images) } })
   await reply(app.currentId)
 }
 
@@ -263,7 +260,10 @@ async function reply(chatId: string): Promise<void> {
   try {
     if (via === 'login') {
       const body: ChatBody = {
-        messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', text: textOf(m.content) })),
+        messages: messages.map((m) => {
+          const images = imagesOf(m.content)
+          return { role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const), text: textOf(m.content), ...(images.length ? { images } : {}) }
+        }),
         system: settings.system.trim(),
         model,
       }

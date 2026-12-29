@@ -1,4 +1,5 @@
-import type { Account, Item, PermissionBody, Project, SendBody, SessionEvent, SessionInfo } from './protocol'
+import { t } from './i18n'
+import type { Account, Image, Item, PermissionBody, Project, SendBody, SessionEvent, SessionInfo } from './protocol'
 import { api, errorText, stream } from './server.svelte'
 import { saveSettings, settings } from './settings.svelte'
 
@@ -160,11 +161,12 @@ async function follow(id: string): Promise<void> {
   }
 }
 
-export async function sendCode(text: string): Promise<void> {
+export async function sendCode(text: string, images: Image[] = []): Promise<void> {
   text = text.trim()
-  if (!text || !settings.projectId || code.running) return
+  if ((!text && !images.length) || !settings.projectId || code.running) return
   const body: SendBody = {
     text,
+    ...(images.length ? { images } : {}),
     mode: settings.permissionMode,
     model: settings.codeModel,
     ...(settings.auth === 'login' ? { auth: 'login' } : { auth: 'apiKey', apiKey: settings.apiKey }),
@@ -175,7 +177,7 @@ export async function sendCode(text: string): Promise<void> {
       await api(`${sessionPath(code.sessionId)}/messages`, { method: 'POST', body })
     } else {
       const { id } = await api<{ id: string }>(`/projects/${settings.projectId}/sessions`, { method: 'POST', body })
-      code.sessions.unshift({ id, title: text.replace(/\s+/g, ' ').slice(0, 60), updatedAt: Date.now(), running: true })
+      code.sessions.unshift({ id, title: text.replace(/\s+/g, ' ').slice(0, 60) || t.image, updatedAt: Date.now(), running: true })
       openSession(id)
     }
   } catch (e) {

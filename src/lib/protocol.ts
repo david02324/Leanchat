@@ -48,8 +48,18 @@ export interface Account {
   usage: Usage | null
 }
 
+/** A picture attached to a message: its media type and its bytes in base64. */
+export interface Image {
+  type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'
+  data: string
+}
+
+export const IMAGE_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+
+/** A message needs text, images, or both. */
 export interface SendBody {
   text: string
+  images?: Image[]
   mode: PermissionMode
   /** A CodeModel id; '' leaves the choice to Claude Code's own setting. */
   model: string
@@ -88,7 +98,7 @@ export interface Usage {
 
 /** One row of a Code session. The server flattens the agent's messages into these, live and from disk alike. */
 export type Item =
-  | { id: string; kind: 'user'; text: string }
+  | { id: string; kind: 'user'; text: string; images?: Image[] }
   | { id: string; kind: 'text'; text: string; streaming?: boolean }
   | {
       id: string
@@ -111,11 +121,11 @@ export type SessionEvent =
   | { t: 'running'; running: boolean }
 
 /**
- * A Chat mode conversation answered through the server's Claude Code login: plain text in, plain text out.
+ * A Chat mode conversation answered through the server's Claude Code login: text and images in, plain text out.
  * The model can search the web and read pages along the way; `tool` says which, while it does.
  */
 export interface ChatBody {
-  messages: { role: 'user' | 'assistant'; text: string }[]
+  messages: { role: 'user' | 'assistant'; text: string; images?: Image[] }[]
   system?: string
   /** A CodeModel id, or empty for the account's default. */
   model?: string

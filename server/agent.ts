@@ -10,7 +10,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
-import type { Account, ChatBody, ChatEvent, CodeModel, Item, PermissionMode, Project, SendBody, SessionEvent, SessionInfo, Usage } from '../src/lib/protocol.ts'
+import type { Account, ChatBody, ChatEvent, CodeModel, Image, Item, PermissionMode, Project, SendBody, SessionEvent, SessionInfo, Usage } from '../src/lib/protocol.ts'
 import * as store from './store.ts'
 
 type TextItem = Extract<Item, { kind: 'text' }>
@@ -37,7 +37,7 @@ interface Run {
   /** Settles when the agent process is gone. */
   done: Promise<void>
   q: Query
-  say(text: string): void
+  say(text: string, images: Image[]): void
   end(): void
   /** Permission prompts waiting for an answer, by tool-use id. */
   pending: Map<string, Decide>
@@ -86,7 +86,12 @@ interface Block {
   tool_use_id?: string
   content?: unknown
   is_error?: boolean
+  source?: { type?: string; media_type?: string; data?: string }
 }
+
+type Part = { type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: Image['type']; data: string } }
+
+const imagePart = (image: Image): Part => ({ type: 'image', source: { type: 'base64', media_type: image.type, data: image.data } })
 
 function blocksOf(message: unknown): Block[] {
   const content = (message as { content?: unknown } | null)?.content
@@ -118,11 +123,19 @@ async function history(sid: string, dir: string): Promise<{ items: Item[]; tools
   const messages = await getSessionMessages(sid, { dir }).catch(() => [])
   for (const m of messages) {
     if (m.parent_tool_use_id || m.type === 'system') continue
+    // Images the user attached come before the text they belong to.
+    let images: Image[] = []
+    const userItem = (id: string, text: string) => {
+      items.push({ id, kind: 'user', text, ...(images.length ? { images } : {}) })
+      images = []
+    }
     blocksOf(m.message).forEach((b, i) => {
       const id = `${m.uuid}:${i}`
       if (b.type === 'text' && b.text?.trim()) {
         if (m.type === 'assistant') items.push({ id, kind: 'text', text: b.text })
-        else if (!HARNESS.test(b.text)) items.push({ id, kind: 'user', text: b.text })
+        else if (!HARNESS.test(b.text)) userItem(id, b.text)
+      } else if (b.type === 'image' && m.type === 'user' && b.source?.type === 'base64' && b.source.data) {
+        images.push({ type: b.source.media_type as Image['type'], data: b.source.data })
       } else if (b.type === 'tool_use' && b.id) {
         const tool: ToolItem = { id: b.id, kind: 'tool', name: b.name ?? '', input: b.input }
         tools.set(tool.id, tool)
@@ -131,6 +144,7 @@ async function history(sid: string, dir: string): Promise<{ items: Item[]; tools
         applyResult(tools, b)
       }
     })
+    if (images.length) userItem(`${m.uuid}:images`, '')
   }
   return { items, tools }
 }
@@ -192,13 +206,14 @@ async function start(sid: string, project: Project, fresh: boolean, body: SendBo
     done: Promise.resolve(),
     pending: new Map(),
     streaming: [],
-    say(text) {
+    say(text, images) {
       clearTimeout(run.idle)
       run.interrupted = false
       run.authFailed = false
-      put({ id: randomUUID(), kind: 'user', text })
+      put({ id: randomUUID(), kind: 'user', text, ...(images.length ? { images } : {}) })
       setRunning(true)
-      queue.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: sid })
+      const content = images.length ? [...images.map(imagePart), ...(text ? [{ type: 'text' as const, text }] : [])] : text
+      queue.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: sid })
       wake()
     },
     end() {
@@ -348,7 +363,7 @@ export async function send(project: Project, sid: string | null, body: SendBody)
     await run.q.setModel(body.model || undefined)
     run.model = body.model
   }
-  run.say(body.text)
+  run.say(body.text, body.images ?? [])
   return id
 }
 
@@ -486,11 +501,28 @@ const CHAT_SYSTEM = 'You are Claude, having a conversation in a chat app. You ca
  * The agent only takes a prompt, not a history, so earlier turns travel inside it. Tags keep them apart
  * from what the person is asking now.
  */
-function chatPrompt(messages: ChatBody['messages']): string {
+function chatPrompt(messages: ChatBody['messages']): Part[] {
+  const parts: Part[] = []
+  const add = (text: string, images: Image[] = []) => {
+    const before = parts.at(-1)
+    if (before?.type === 'text') before.text += text
+    else if (text) parts.push({ type: 'text', text })
+    parts.push(...images.map(imagePart))
+  }
   const last = messages.at(-1)!
-  if (messages.length === 1) return last.text
-  const earlier = messages.slice(0, -1).map((m) => `<${m.role}>\n${m.text}\n</${m.role}>`)
-  return `<conversation_so_far>\n${earlier.join('\n')}\n</conversation_so_far>\n\n${last.text}`
+  if (messages.length > 1) {
+    add('<conversation_so_far>\n')
+    // A turn's images sit right after its opening tag, so it is clear whose they are.
+    for (const m of messages.slice(0, -1)) {
+      add(`<${m.role}>\n`, m.images)
+      add(`${m.text}\n</${m.role}>\n`)
+    }
+    add('</conversation_so_far>\n\n')
+  }
+  // Images go ahead of the question about them.
+  if (last.images?.length) parts.push(...last.images.map(imagePart))
+  add(last.text)
+  return parts
 }
 
 /**
@@ -506,9 +538,16 @@ export async function chat(body: ChatBody, emit: (event: ChatEvent) => void, sig
   if (body.messages.length > 1) system.push('Earlier turns of this conversation are inside <conversation_so_far>. Reply to the message after it.')
   let failed = false
   let wrote = false
+  const parts = chatPrompt(body.messages)
+  // A prompt with images has to go in as a message; a string cannot carry them.
+  const prompt = parts.every((part) => part.type === 'text')
+    ? parts.map((part) => part.text).join('')
+    : (async function* (): AsyncGenerator<SDKUserMessage> {
+        yield { type: 'user', message: { role: 'user', content: parts }, parent_tool_use_id: null, session_id: '' }
+      })()
   try {
     const q = query({
-      prompt: chatPrompt(body.messages),
+      prompt,
       options: {
         cwd: CHAT_DIR,
         tools: CHAT_TOOLS,
